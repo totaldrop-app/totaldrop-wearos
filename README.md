@@ -1,55 +1,48 @@
-<!-- SPDX-FileCopyrightText: 2026 The TotalDrop Contributors -->
-<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+# TotalDrop for Google Wear OS (`totaldrop-wearos`)
 
-<div align="center">
+Standalone, 100% native **Kotlin + Jetpack Compose for Wear OS Material 3** client for **TotalDrop** ([ADR 0027](https://github.com/totaldrop-app/totaldrop-core/blob/main/docs/decisions/0027-google-wear-os.md)), backed by the shared safe Rust post-quantum transfer core (`CPace` + `Noise XXpsk3` + `ML-KEM-768` + `STREAM`) via an audited JNI boundary (`crates/totaldrop-wear-jni`).
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/totaldrop-app/totaldrop/main/docs/assets/lockup-dark.svg">
-  <img src="https://raw.githubusercontent.com/totaldrop-app/totaldrop/main/docs/assets/lockup-light.svg" alt="TotalDrop" width="220">
-</picture>
+## Highlights
 
-# TotalDrop for Wear OS
+- **Single Google Play Listing (`applicationId = "app.totaldrop"`):** Ships on Google Play's Wear OS form-factor track (`android.hardware.type.watch` required, `com.google.android.wearable.standalone = true`) with a non-overlapping `versionCode` space (`30_000_000 + wearBuild`) and automatic App Links verification against `https://totaldrop.app/.well-known/assetlinks.json`.
+- **Zero Google Play Services (GMS) & Zero Telemetry:** No `play-services-wearable`, Firebase, or `AD_ID`. Connects directly over Watch Wi-Fi, LTE, or Bluetooth-proxied IP using TotalDrop's end-to-end encrypted protocol, requesting temporary high-bandwidth Wi-Fi during active transfers and releasing it immediately afterward.
+- **Wear OS Material 3 Expressive (`minSdk 34` / `targetSdk 36`):** True black OLED `#000000` canvas, Wear OS dynamic color + Aurora dark fallback (`#A68BFF`), rotary crown/bezel input, round-screen safe insets (inscribed-square wrist QR framing), Material 3 Quick Transfer Tile (`Material3TileService`), and Watch Face shortcut complication.
+- **Audited Rust JNI Boundary (`crates/totaldrop-wear-jni`):** Core protocol/crypto/l10n crates forbid `unsafe` code (`unsafe_code = "forbid"`). The JNI boundary manages lifetimes through a monotonic `u64` handle registry (never passing raw pointers to Kotlin), wraps every export in `std::panic::catch_unwind`, and ships 16 KB ELF page-aligned `.so` binaries for `arm64-v8a` and `x86_64` alongside 32-bit `armeabi-v7a`.
+- **Wrist Privacy Hardening (`T19` + Ambient Redaction):** Enforces `T19` explicit-intent link validation, `FLAG_SECURE` on sensitive code/QR/SAS/text screens, Always-On Ambient Mode redaction (static Köşe mark + floor-rounded regional percentage only), and Decline-first offers with one-handed gestures prohibited on acceptance.
+- **35-Language Parity (`ADR 0008`):** Compiled-in `totaldrop-l10n` catalogs with ICU plurals, `needs_english` safety fallback, BiDi control unveiling (`reveal_controls` / `shown_text`), and LTR isolation on transfer codes and verification words in RTL locales (`ar`, `fa`, `he`, `ur`).
 
-**Native Jetpack Compose for Wear OS client with quick-code receive, 4-word verification, and Ghost Ring handoff.**
+## Repository Layout
 
-[![CI](https://github.com/totaldrop-app/totaldrop-wearos/actions/workflows/ci.yml/badge.svg)](https://github.com/totaldrop-app/totaldrop-wearos/actions/workflows/ci.yml)
-[![License](https://img.shields.io/badge/license-GPL--3.0--or--later-1E47B8?style=flat-square)](REUSE.toml)
-[![Kanban](https://img.shields.io/badge/Kanban-Project%20%231-6D4AE0?style=flat-square)](https://github.com/orgs/totaldrop-app/projects/1)
+```text
+totaldrop-wearos/
+├── .github/workflows/       # Hardened CI, 4 isolated pkg-wear-* workflows, wear-release.yml, Kanban dispatch
+├── crates/
+│   ├── totaldrop-crypto/    # Safe Rust (unsafe_code = "forbid") — Suite TD0
+│   ├── totaldrop-proto/     # Safe Rust — Transfer codes, strict link parser, CBOR, path confinement
+│   ├── totaldrop-l10n/      # Safe Rust — 35-language compiled ARB catalog & BiDi helpers
+│   ├── totaldrop-core/      # Safe Rust — QUIC/UDP direct + zero-knowledge relay transfer engine
+│   └── totaldrop-wear-jni/  # Audited JNI boundary (u64 handle registry, catch_unwind, libtotaldrop_wear_jni.so)
+├── l10n/                    # Synced 35-language single source of truth & status.json
+├── ui-wear-os/              # 100% native Kotlin + Jetpack Compose for Wear OS M3 app, Tile & Complication
+├── target-arm64-v8a/        # Isolated 16 KB ELF NDK Rust build (Wear OS 5/6 64-bit watches)
+├── target-armeabi-v7a/      # Isolated ARMv7+NEON NDK Rust build (32-bit Wear OS 5 watches)
+├── target-x86_64/           # Isolated 16 KB ELF NDK Rust build (Wear OS CI emulators)
+├── subplatforms/            # 4 isolated ADR 0020 packaging units (wear-play-aab + 3 wear-apk ABIs)
+└── tools/                   # SPDX, subplatform matrix, version parity, and 16 KB ELF verifiers
+```
 
-[totaldrop.app](https://totaldrop.app) · [Organization Profile](https://github.com/totaldrop-app) · [Core Protocol & ADRs](https://github.com/totaldrop-app/totaldrop-core) · [Governance](https://github.com/totaldrop-app/.github/blob/main/GOVERNANCE.md)
+## Verification
 
-</div>
+```bash
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo test --workspace --locked
+./tools/check-spdx.sh
+python3 tools/verify-subplatforms.py
+python3 tools/check-versions.py
+```
 
----
+## License
 
-> **Status: New Platform Bootstrap (Recruiting Contributors)** — Dedicated repository for **TotalDrop for Wear OS**. All roadmap issues and contributor onboarding are tracked publicly on the [TotalDrop Organization Kanban Board](https://github.com/orgs/totaldrop-app/projects/1).
-
-## Scope & Architecture
-
-- **Category:** Google Wearable
-- **Technology Stack:** Kotlin, Jetpack Compose for Wear OS (`androidx.wear.compose` Material 3), Wear Data Layer / Rust JNI (`totaldrop-core`)
-- **Cryptographic Boundary:** All cryptography (`CPace`, `Noise XXpsk3` + `ML-KEM-768`, `ChaCha20-Poly1305 STREAM`, `BLAKE3`, Ghost Ring `Ed25519 + ML-DSA-65`) and wire parsing reside strictly in [`totaldrop-core`](https://github.com/totaldrop-app/totaldrop-core) with `unsafe_code = "forbid"`.
-- **35-Language Parity:** User-facing text derives from [`totaldrop-core/l10n/`](https://github.com/totaldrop-app/totaldrop-core/tree/main/l10n) (including 4 RTL languages: `ar`, `fa`, `he`, `ur`).
-- **License:** `GPL-3.0-or-later` (verified automatically via REUSE 3.3 and `./tools/check-spdx.sh`).
-
-## Isolated Targets & Sub-Platforms
-
-- `subplatforms/wearos-aab/universal`
-- `subplatforms/wearos-apk/arm64-v8a`
-- `subplatforms/wearos-apk/armeabi-v7a`
-- `subplatforms/wearos-apk/x86_64`
-
-See [`subplatforms/README.md`](subplatforms/README.md) for isolation rules (`SOURCE_DATE_EPOCH`, `SHA256SUMS`, and Sigstore provenance).
-
-## Roadmap & Active Milestones
-
-1. M0: Wear OS architecture & UX specification (round/square watch face ergonomics, short-code input/QR, 4-word SAS wrist confirmation, and Ghost Ring quick handoff).
-2. M1: 16 KB page-aligned Rust `totaldrop-core` JNI bridge for Wear OS ABIs (`arm64-v8a`, `armeabi-v7a`, `x86_64`).
-3. M2: Native Compose for Wear OS Material 3 UI, rotary input support, haptic verification cues, and 35-language localization.
-4. M3: Wear OS Emulator CI, Google Play Wear OS quality checklist, and reproducible AAB/APK workflows.
-
-## Contributing & Governance
-
-- All issues, pull requests, commit messages, and reviews run **100% in English** ([ADR 0019](https://github.com/totaldrop-app/totaldrop-core/blob/main/docs/decisions/0019-english-by-default.md)).
-- Direct pushes to `main` are forbidden; every change starts from an English Issue and merges via a rebase Pull Request with green `CI` and Co-Maintainer approval (`@ozdil` / `@sadikkuzu`).
-- Read [`AGENTS.md`](AGENTS.md), [CONTRIBUTING.md](https://github.com/totaldrop-app/.github/blob/main/CONTRIBUTING.md), [GOVERNANCE.md](https://github.com/totaldrop-app/.github/blob/main/GOVERNANCE.md), and [SECURITY.md](https://github.com/totaldrop-app/.github/blob/main/SECURITY.md).
+- Core protocol, cryptographic, and localization crates (`crates/totaldrop-{crypto,proto,core,l10n}`, `l10n/`): `MIT OR Apache-2.0`
+- Wear OS JNI bridge (`crates/totaldrop-wear-jni`), Wear OS Kotlin/Compose app (`ui-wear-os/`), packaging units, and scripts: `GPL-3.0-or-later`

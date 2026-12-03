@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-FileCopyrightText: 2026 The TotalDrop Contributors
+     SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- Adaptive icon foreground: paper-colored (#F4F2FB) Kose mark centered at 0.44 scale
+     within the 66dp circular safe zone (docs/design.md, #261). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108"
+    android:autoMirrored="false">
+    <group
+        android:translateX="29.36"
+        android:translateY="29.36"
+        android:scaleX="0.44"
+        android:scaleY="0.44">
+        <path
+            android:fillColor="#F4F2FB"
+            android:pathData="M55,15H97V57A42,42 0 1,1 55,15Z" />
+    </group>
+</vector>

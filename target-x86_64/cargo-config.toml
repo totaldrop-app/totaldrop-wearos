@@ -1,0 +1,17 @@
+# SPDX-FileCopyrightText: 2026 The TotalDrop Contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# Isolated Cargo configuration for 64-bit x86_64 Wear OS CI emulators (x86_64-linux-android).
+
+[build]
+target = "x86_64-linux-android"
+
+[target.x86_64-linux-android]
+linker = "x86_64-linux-android34-clang"
+ar = "llvm-ar"
+rustflags = [
+    "-C", "link-arg=-Wl,--hash-style=both",
+    "-C", "link-arg=-Wl,-z,max-page-size=16384",
+    "-C", "link-arg=-Wl,-z,common-page-size=16384",
+    "-C", "link-arg=-Wl,--build-id=sha1",
+]

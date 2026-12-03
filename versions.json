@@ -1,0 +1,14 @@
+{
+  "schema": 1,
+  "component": "wearos",
+  "application_id": "app.totaldrop",
+  "version": "0.1.0-beta.1",
+  "build": 1,
+  "play_version_code_base": 30000000,
+  "play_version_code": 30000001,
+  "min_sdk": 34,
+  "compile_sdk": 36,
+  "target_sdk": 36,
+  "core_version": "0.2.0-beta.5",
+  "protocol": "TD0"
+}
