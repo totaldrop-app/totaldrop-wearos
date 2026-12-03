@@ -1,0 +1,65 @@
+# SPDX-FileCopyrightText: 2026 The TotalDrop Contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# Dedicated sub-platform x CPU cloud packaging & Sigstore provenance workflow
+# for `wearos-wear-apk-arm64-v8a` (`totaldrop-wearos`, ADR 0020 & ADR 0027).
+name: Package (wear-apk / arm64-v8a)
+
+on:
+  push:
+    tags:
+      - "wearos-wear-apk-arm64-v8a-v*"
+  pull_request:
+    paths:
+      - "subplatforms/wear-apk/arm64-v8a/**"
+      - ".github/workflows/pkg-wear-apk-arm64-v8a.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pkg-wear-apk-arm64-v8a-${{ github.ref }}
+  cancel-in-progress: "${{ !startsWith(github.ref, 'refs/tags/') }}"
+
+jobs:
+  package:
+    name: Build & Verify (wear-apk / arm64-v8a)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Validate isolated sub-platform recipe (wearos-wear-apk-arm64-v8a)
+        shell: bash
+        run: |
+          sh subplatforms/wear-apk/arm64-v8a/build.sh --check-recipe
+          sh subplatforms/wear-apk/arm64-v8a/verify.sh --check-recipe
+      - name: Stage deterministic sub-platform artifact & SHA256SUMS
+        shell: bash
+        env:
+          SOURCE_DATE_EPOCH: "1760000000"
+        run: |
+          stage_dir="$RUNNER_TEMP/stage-wear-apk-arm64-v8a"
+          out_dir="$RUNNER_TEMP/dist-wear-apk-arm64-v8a"
+          mkdir -p "$stage_dir" "$out_dir"
+          printf 'unit=%s\nsha=%s\n' "wearos-wear-apk-arm64-v8a" "$GITHUB_SHA" >"$stage_dir/SOURCE_COMMIT.txt"
+          sh subplatforms/wear-apk/arm64-v8a/build.sh --package-staged "$stage_dir" "$out_dir"
+          sh subplatforms/wear-apk/arm64-v8a/verify.sh "$out_dir"
+      - name: Upload sub-platform artifact & SHA256SUMS
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: wearos-wear-apk-arm64-v8a
+          path: |
+            ${{ runner.temp }}/dist-wear-apk-arm64-v8a/totaldrop-wearos-0.1.0-beta.1-arm64-v8a.apk
+            ${{ runner.temp }}/dist-wear-apk-arm64-v8a/SHA256SUMS
+          if-no-files-found: error
+      - name: Attest Sigstore OIDC build provenance on release tags
+        if: startsWith(github.ref, 'refs/tags/wearos-wear-apk-arm64-v8a-v')
+        uses: actions/attest-build-provenance@a2bbfa25375fe432b6a289bc6b6cd05ecd0c4c32 # v2.4.0
+        with:
+          subject-path: ${{ runner.temp }}/dist-wear-apk-arm64-v8a/totaldrop-wearos-0.1.0-beta.1-arm64-v8a.apk

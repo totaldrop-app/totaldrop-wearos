@@ -1,9 +1,10 @@
 # SPDX-FileCopyrightText: 2026 The TotalDrop Contributors
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
-# Hardened CI workflow for totaldrop-app/totaldrop-wearos:
-# governance validation, REUSE 3.3 licensing, secret scanning, and required CI gate.
-
+# Hardened CI workflow for totaldrop-wearos (ADR 0020 & ADR 0027):
+# Rust workspace & audited JNI bridge (x86_64 + ARM64), 3-ABI Android NDK builds
+# with 16 KB ELF PT_LOAD alignment checks, Kotlin/Wear Compose unit tests & debug APK,
+# merged-manifest zero-GMS & permission checks, cargo-deny, REUSE 3.3, and gitleaks.
 name: CI
 
 on:
@@ -12,6 +13,7 @@ on:
     branches: [main]
   merge_group:
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
@@ -19,6 +21,9 @@ permissions:
 concurrency:
   group: ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
 
 jobs:
   governance:
@@ -43,6 +48,7 @@ jobs:
               ".github/CODEOWNERS",
               "subplatforms/README.md",
               "tools/check-spdx.sh",
+              "versions.json",
           ]
           for rel in required:
               p = Path(rel)
@@ -65,10 +71,197 @@ jobs:
           print("Governance and workflow checks passed for totaldrop-wearos.")
           PY
 
+  rust-bridge:
+    name: Rust & JNI bridge (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm]
+    env:
+      RUSTFLAGS: -D warnings
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the pinned Rust toolchain
+        run: rustup show active-toolchain || rustup toolchain install
+      - name: Format
+        run: cargo fmt --all -- --check
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Test
+        env:
+          TOTALDROP_REQUIRE_IPV6: "1"
+        run: cargo test --workspace --locked
+      - name: Validate NDK ABI build script syntax
+        run: bash -n target-*/*.sh
+      - name: Verify 4 isolated Wear OS sub-platform x ABI units
+        run: python3 tools/verify-subplatforms.py
+      - name: Verify single-source version, SDK, and Play versionCode parity
+        run: python3 tools/check-versions.py
+      - name: Run 16 KB ELF checker unit tests
+        run: python3 -m unittest discover -s tools -p "test_*.py" -v
+
+  wearos-abi-targets:
+    name: Wear OS ABI (${{ matrix.target }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        target:
+          - aarch64-linux-android
+          - armv7-linux-androideabi
+          - x86_64-linux-android
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the pinned Rust toolchain and Android target
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          rustup target add "$TARGET"
+      - name: Configure Android NDK Clang toolchain (API 34)
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          ndk_dir=""
+          for candidate in "${ANDROID_NDK_LATEST_HOME:-}" "${ANDROID_NDK_HOME:-}" "${ANDROID_NDK_ROOT:-}"; do
+            if [ -n "$candidate" ] && [ -d "$candidate" ]; then
+              ndk_dir="$candidate"
+              break
+            fi
+          done
+          if [ -z "$ndk_dir" ]; then
+            sdk="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
+            if [ -n "$sdk" ] && [ -d "$sdk/ndk" ]; then
+              ndk_dir=$(find "$sdk/ndk" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)
+            fi
+          fi
+          [ -n "$ndk_dir" ] && [ -d "$ndk_dir" ] || { echo "Preinstalled Android NDK not found" >&2; exit 1; }
+
+          bin_dir="$ndk_dir/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          api=34
+          libgcc_dir="$RUNNER_TEMP/libgcc_workaround"
+          mkdir -p "$libgcc_dir"
+          printf 'INPUT(-lunwind)\n' > "$libgcc_dir/libgcc.a"
+
+          base_flags="-L $libgcc_dir -C link-arg=-Wl,--hash-style=both -C link-arg=-Wl,--build-id=sha1"
+          case "$TARGET" in
+            aarch64-linux-android)
+              clang_prefix="aarch64-linux-android${api}"
+              cc_triple="aarch64_linux_android"
+              cargo_triple="AARCH64_LINUX_ANDROID"
+              rustflags="$base_flags -C link-arg=-Wl,-z,max-page-size=16384 -C link-arg=-Wl,-z,common-page-size=16384"
+              ;;
+            armv7-linux-androideabi)
+              clang_prefix="armv7a-linux-androideabi${api}"
+              cc_triple="armv7_linux_androideabi"
+              cargo_triple="ARMV7_LINUX_ANDROIDEABI"
+              rustflags="$base_flags -C target-feature=+v7,+thumb-mode,+neon"
+              ;;
+            x86_64-linux-android)
+              clang_prefix="x86_64-linux-android${api}"
+              cc_triple="x86_64_linux_android"
+              cargo_triple="X86_64_LINUX_ANDROID"
+              rustflags="$base_flags -C link-arg=-Wl,-z,max-page-size=16384 -C link-arg=-Wl,-z,common-page-size=16384"
+              ;;
+            *)
+              echo "Unsupported target: $TARGET" >&2
+              exit 1
+              ;;
+          esac
+
+          clang_bin="$bin_dir/${clang_prefix}-clang"
+          clangxx_bin="$bin_dir/${clang_prefix}-clang++"
+          ar_bin="$bin_dir/llvm-ar"
+          ranlib_bin="$bin_dir/llvm-ranlib"
+          readelf_bin="$bin_dir/llvm-readelf"
+
+          [ -x "$clang_bin" ] || { echo "Missing NDK Clang wrapper: $clang_bin" >&2; exit 1; }
+          echo "$bin_dir" >> "$GITHUB_PATH"
+          {
+            echo "ANDROID_NDK_HOME=$ndk_dir"
+            echo "CC_${cc_triple}=$clang_bin"
+            echo "CXX_${cc_triple}=$clangxx_bin"
+            echo "AR_${cc_triple}=$ar_bin"
+            echo "RANLIB_${cc_triple}=$ranlib_bin"
+            echo "CARGO_TARGET_${cargo_triple}_LINKER=$clang_bin"
+            echo "CARGO_TARGET_${cargo_triple}_AR=$ar_bin"
+            echo "CARGO_TARGET_${cargo_triple}_RUSTFLAGS=$rustflags"
+            echo "LLVM_READELF=$readelf_bin"
+          } >> "$GITHUB_ENV"
+      - name: Build Rust Wear OS JNI library (${{ matrix.target }})
+        run: cargo build --target ${{ matrix.target }} -p totaldrop-wear-jni --locked --release
+      - name: Verify 16 KB ELF LOAD alignment
+        if: matrix.target == 'aarch64-linux-android' || matrix.target == 'x86_64-linux-android'
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          so="target/$TARGET/release/libtotaldrop_wear_jni.so"
+          [ -f "$so" ] || { echo "Built shared library not found: $so" >&2; exit 1; }
+          readelf_bin="${LLVM_READELF:-readelf}"
+          "$readelf_bin" -lW "$so"
+          loads=$("$readelf_bin" -lW "$so" | awk '$1 == "LOAD" { print $NF }')
+          [ -n "$loads" ] || { echo "No ELF PT_LOAD segments found in $so" >&2; exit 1; }
+          for align in $loads; do
+            bytes=$((align))
+            if [ "$bytes" -lt 16384 ] || [ $((bytes % 16384)) -ne 0 ]; then
+              echo "PT_LOAD segment alignment $align ($bytes bytes) is below 16 KB (0x4000)" >&2
+              exit 1
+            fi
+          done
+          echo "Verified all ELF PT_LOAD segments in $so are 16 KB (0x4000) aligned."
+
+  wearos-kotlin-tests:
+    name: Wear OS Kotlin tests & debug APK
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ui-wear-os
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        with:
+          gradle-version: "8.13"
+      - name: Run Wear OS JVM unit tests and assemble debug APK
+        run: gradle --no-daemon testDebugUnitTest assembleDebug
+      - name: Verify merged manifest forbids GMS and ambient permissions
+        run: |
+          merged="build/intermediates/merged_manifests/debug/processDebugManifest/AndroidManifest.xml"
+          [ -f "$merged" ] || { echo "Missing merged manifest: $merged" >&2; exit 1; }
+          grep -q 'android.hardware.type.watch' "$merged"
+          grep -q 'com.google.android.wearable.standalone' "$merged"
+          for forbidden in RECORD_AUDIO CAMERA ACCESS_FINE_LOCATION ACCESS_COARSE_LOCATION BODY_SENSORS BLUETOOTH_SCAN BLUETOOTH_CONNECT AD_ID play-services-wearable; do
+            if grep -q "$forbidden" "$merged"; then
+              echo "::error::Forbidden permission or GMS reference found in merged manifest: $forbidden"
+              exit 1
+            fi
+          done
+          echo "Merged Wear OS manifest verified clean."
+
+  deny:
+    name: Dependencies (cargo-deny)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: EmbarkStudios/cargo-deny-action@3c6349835b2b7b196a839186cb8b78e02f7b5f25 # v2.1.1
+        with:
+          rust-version: "1.99.1"
+
   reuse:
     name: Licenses (REUSE)
     runs-on: ubuntu-latest
-    timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -84,7 +277,6 @@ jobs:
   secrets:
     name: Secrets
     runs-on: ubuntu-latest
-    timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -119,7 +311,7 @@ jobs:
           )
           if [ -n "$found" ]; then
             printf '%s\n' "$found"
-            echo "::error::Signing keys, key.properties, and .gitleaksignore must never be committed."
+            echo "::error::Signing keys, key.properties and .gitleaksignore must not be committed."
             exit 1
           fi
       - name: gitleaks
@@ -139,9 +331,8 @@ jobs:
   gate:
     name: CI
     if: always()
-    needs: [governance, reuse, secrets]
+    needs: [governance, rust-bridge, wearos-abi-targets, wearos-kotlin-tests, deny, reuse, secrets]
     runs-on: ubuntu-latest
-    timeout-minutes: 5
     steps:
       - env:
           NEEDS: ${{ toJSON(needs) }}
