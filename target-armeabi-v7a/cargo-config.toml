@@ -1,0 +1,16 @@
+# SPDX-FileCopyrightText: 2026 The TotalDrop Contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# Isolated Cargo configuration for 32-bit ARMv7 Wear OS (armeabi-v7a / armv7-linux-androideabi).
+
+[build]
+target = "armv7-linux-androideabi"
+
+[target.armv7-linux-androideabi]
+linker = "armv7a-linux-androideabi34-clang"
+ar = "llvm-ar"
+rustflags = [
+    "-C", "link-arg=-Wl,--hash-style=both",
+    "-C", "link-arg=-Wl,--build-id=sha1",
+    "-C", "target-feature=+v7,+thumb-mode,+neon",
+]

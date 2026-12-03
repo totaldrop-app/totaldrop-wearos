@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-FileCopyrightText: 2026 The TotalDrop Contributors
+     SPDX-License-Identifier: GPL-3.0-or-later -->
+<resources>
+    <string name="app_name" translatable="false">TotalDrop</string>
+    <string name="tile_label" translatable="false">TotalDrop</string>
+    <string name="tile_description">Quick encrypted receive and send from your wrist</string>
+    <string name="complication_label" translatable="false">TotalDrop</string>
+</resources>

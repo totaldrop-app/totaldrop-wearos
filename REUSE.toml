@@ -1,10 +1,8 @@
 # SPDX-FileCopyrightText: 2026 The TotalDrop Contributors
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
-# Copyright and license annotations for files that do not carry inline SPDX
-# headers (manifests, lockfiles, translations, images, and metadata).
-# Hand-written source and script files carry inline SPDX headers verified by
-# tools/check-spdx.sh and `reuse lint`.
+# REUSE 3.3 copyright and license annotations for files that do not carry
+# inline SPDX headers (JSON, ARB translations, lockfiles, XML resources, docs).
 version = 1
 
 [[annotations]]
@@ -12,3 +10,15 @@ path = "**"
 precedence = "closest"
 SPDX-FileCopyrightText = "2026 The TotalDrop Contributors"
 SPDX-License-Identifier = "GPL-3.0-or-later"
+
+[[annotations]]
+path = [
+  "crates/totaldrop-crypto/**",
+  "crates/totaldrop-proto/**",
+  "crates/totaldrop-core/**",
+  "crates/totaldrop-l10n/**",
+  "l10n/**",
+]
+precedence = "closest"
+SPDX-FileCopyrightText = "2026 The TotalDrop Contributors"
+SPDX-License-Identifier = "MIT OR Apache-2.0"

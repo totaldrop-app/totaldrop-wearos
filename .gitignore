@@ -1,14 +1,39 @@
-# OS & editor artifacts
-.DS_Store
-Thumbs.db
-.idea/
-.vscode/
-*.swp
+# Rust / Cargo
+/target/
+**/target/
 
-# Platform artifacts
+# Isolated per-ABI NDK build outputs
+target-arm64-v8a/out/
+target-arm64-v8a/work/
+target-armeabi-v7a/out/
+target-armeabi-v7a/work/
+target-x86_64/out/
+target-x86_64/work/
+
+# Gradle & Android Studio
+ui-wear-os/.gradle/
+ui-wear-os/.kotlin/
+ui-wear-os/build/
+ui-wear-os/local.properties
+ui-wear-os/src/main/jniLibs/
 .gradle/
+.kotlin/
 build/
 local.properties
-*.apk
-*.aab
-target/
+*.iml
+.idea/
+
+# Subplatform build staging & distribution artifacts
+dist/
+
+# Signing material (never committed; enforced by CI)
+key.properties
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.pepk
+
+# Python bytecode
+__pycache__/
+*.py[cod]
