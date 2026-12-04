@@ -21,15 +21,15 @@ concurrency:
 jobs:
   dispatch:
     name: Notify totaldrop-app/.github Project Board Snapshot
-    # Gate pull requests strictly to same-repository branches opened by org
-    # maintainers/collaborators (fork pull requests receive no secrets and are
-    # covered by the scheduled reconcile in totaldrop-app/.github), never check
-    # out PR code, and never interpolate untrusted event fields.
+    # Gate pull requests strictly to same-repository branches: only accounts with
+    # write access can push them, while fork pull requests receive no secrets and
+    # are covered by the scheduled reconcile in totaldrop-app/.github. Do not gate
+    # on author_association: private org members appear as CONTRIBUTOR in event
+    # payloads. Never check out PR code or interpolate untrusted event fields.
     if: >-
       github.repository == 'totaldrop-app/totaldrop-wearos' &&
       (github.event_name == 'issues' ||
-       (github.event.pull_request.head.repo.full_name == github.repository &&
-        contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.pull_request.author_association)))
+       github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
