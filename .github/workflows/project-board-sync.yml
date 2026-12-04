@@ -1,12 +1,15 @@
 # SPDX-FileCopyrightText: 2026 The TotalDrop Contributors
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-name: Sync Project #1 Kanban
+name: "Sync Project #1 Kanban"
 
 on:
   issues:
     types: [opened, closed, reopened, transferred]
-  pull_request_target:
+  # `pull_request` (not `pull_request_target`): GitHub's default Actions event
+  # policy blocks `pull_request_target` in public repositories (startup_failure),
+  # and this workflow never needs pull request code or a privileged token.
+  pull_request:
     types: [opened, closed, reopened, converted_to_draft, ready_for_review]
 
 permissions: {}
@@ -18,12 +21,15 @@ concurrency:
 jobs:
   dispatch:
     name: Notify totaldrop-app/.github Project Board Snapshot
-    # Gate pull_request_target strictly to org maintainers/collaborators,
-    # never check out PR code, and never interpolate untrusted event fields.
+    # Gate pull requests strictly to same-repository branches: only accounts with
+    # write access can push them, while fork pull requests receive no secrets and
+    # are covered by the scheduled reconcile in totaldrop-app/.github. Do not gate
+    # on author_association: private org members appear as CONTRIBUTOR in event
+    # payloads. Never check out PR code or interpolate untrusted event fields.
     if: >-
       github.repository == 'totaldrop-app/totaldrop-wearos' &&
       (github.event_name == 'issues' ||
-       contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.pull_request.author_association))
+       github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
