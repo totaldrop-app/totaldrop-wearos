@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 The TotalDrop Contributors
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
-# Hardened CI workflow for totaldrop-wearos (ADR 0020 & ADR 0027):
+# Hardened CI workflow for totaldrop-wearos (ADR 0020 & ADR 0029):
 # Rust workspace & audited JNI bridge (x86_64 + ARM64), 3-ABI Android NDK builds
 # with 16 KB ELF PT_LOAD alignment checks, Kotlin/Wear Compose unit tests & debug APK,
 # merged-manifest zero-GMS & permission checks, cargo-deny, REUSE 3.3, and gitleaks.
@@ -330,7 +330,7 @@ jobs:
 
   gate:
     name: CI
-    if: always()
+    if: ${{ !cancelled() }}
     needs: [governance, rust-bridge, wearos-abi-targets, wearos-kotlin-tests, deny, reuse, secrets]
     runs-on: ubuntu-latest
     steps:

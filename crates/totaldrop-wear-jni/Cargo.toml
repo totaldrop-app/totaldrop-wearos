@@ -4,7 +4,7 @@
 [package]
 name = "totaldrop-wear-jni"
 version = "0.1.0-beta.1"
-description = "Audited Rust JNI boundary between TotalDrop Wear OS Kotlin UI and totaldrop-core (ADR 0027)"
+description = "Audited Rust JNI boundary between TotalDrop Wear OS Kotlin UI and totaldrop-core (ADR 0029)"
 license = "GPL-3.0-or-later"
 edition.workspace = true
 rust-version.workspace = true

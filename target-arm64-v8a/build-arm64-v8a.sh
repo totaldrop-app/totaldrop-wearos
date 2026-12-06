@@ -81,7 +81,7 @@ export CARGO_ENCODED_RUSTFLAGS="-L$(printf '\x1f')${WORK_DIR}/libgcc_workaround$
 echo "==> [wearos/arm64-v8a] Building audited Rust JNI bridge (${RUST_TARGET}) with 16 KB ELF alignment..."
 (
     cd "${MODULE_ROOT}"
-    RUSTUP_TOOLCHAIN=stable cargo build \
+    cargo build \
         --locked \
         --release \
         -p totaldrop-wear-jni \

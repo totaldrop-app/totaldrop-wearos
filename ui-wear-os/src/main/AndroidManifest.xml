@@ -4,7 +4,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- Mandatory Google Play Wear OS form-factor declaration (ADR 0027).
+    <!-- Mandatory Google Play Wear OS form-factor declaration (ADR 0029).
          NEVER set android:required="false" here. -->
     <uses-feature android:name="android.hardware.type.watch" />
 
@@ -17,7 +17,7 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
 
     <!-- Enforce zero microphone, camera, location, body-sensor, Bluetooth scan/connect,
-         or advertising/tracker permissions after manifest merge (ADR 0027). -->
+         or advertising/tracker permissions after manifest merge (ADR 0029). -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" tools:node="remove" />
     <uses-permission android:name="android.permission.CAMERA" tools:node="remove" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" tools:node="remove" />
@@ -33,6 +33,7 @@
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:allowBackup="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
         android:supportsRtl="true"
         android:theme="@android:style/Theme.DeviceDefault">
 
@@ -74,6 +75,11 @@
                     android:host="r" />
             </intent-filter>
         </activity>
+
+        <!-- Non-exported receiver for notification Stop action authenticated with per-process token. -->
+        <receiver
+            android:name=".background.WearStopTransferReceiver"
+            android:exported="false" />
 
         <!-- ADR 0010 User-Initiated Data Transfer Job keeping active watch transfers alive. -->
         <service

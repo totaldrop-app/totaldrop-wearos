@@ -135,6 +135,7 @@ pub const WEAR_L10N_KEYS: &[&str] = &[
     "transferNoticeReceiving",
     "transferNoticeBody",
     "linkBusy",
+    "openOnPhone",
 ];
 
 static RUNTIME: LazyLock<tokio::runtime::Runtime> = LazyLock::new(|| {
@@ -490,6 +491,13 @@ impl WearTransferEventDto {
             total: 0,
             summary: None,
             error: None,
+        }
+    }
+
+    pub(crate) fn failed(error: WearTransferError) -> Self {
+        Self {
+            error: Some(error),
+            ..Self::of(WearEventKind::Failed)
         }
     }
 }

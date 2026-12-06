@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 The TotalDrop Contributors
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
-# Isolated sub-platform x CPU architecture recipe manifest (ADR 0020 & ADR 0027).
+# Isolated sub-platform x CPU architecture recipe manifest (ADR 0020 & ADR 0029).
 
 unit_id = "wearos-wear-play-aab-universal"
 repository = "totaldrop-wearos"

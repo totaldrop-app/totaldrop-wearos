@@ -275,5 +275,7 @@
   "settingsBackground": "Background transfers",
   "@settingsBackground": {"description": "Settings: heading of the section about background transfers"},
   "settingsBackgroundOpen": "Battery settings",
-  "@settingsBackgroundOpen": {"description": "Settings: button that opens the background transfers page"}
+  "@settingsBackgroundOpen": {"description": "Settings: button that opens the background transfers page"},
+  "openOnPhone": "Open on phone",
+  "@openOnPhone": {"description": "Wear OS receive result: button that opens a verified https:// URL on the paired phone"}
 }

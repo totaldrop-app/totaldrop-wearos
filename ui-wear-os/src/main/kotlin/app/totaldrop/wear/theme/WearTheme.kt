@@ -73,7 +73,7 @@ object TotalDropWearColors {
 
 /**
  * Wear OS Material 3 Expressive theme following system dynamic colors on Wear OS 6+
- * while preserving true-black OLED backgrounds and Aurora dark fallback (ADR 0027).
+ * while preserving true-black OLED backgrounds and Aurora dark fallback (ADR 0029).
  */
 @Composable
 fun TotalDropWearTheme(

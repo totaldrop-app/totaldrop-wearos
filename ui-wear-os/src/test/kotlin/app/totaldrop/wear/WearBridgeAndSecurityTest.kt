@@ -3,11 +3,18 @@
 
 package app.totaldrop.wear
 
+import app.totaldrop.wear.background.WearPhoneHandoff
+import app.totaldrop.wear.background.WearTransferJobService
+import app.totaldrop.wear.ui.WearScreen
 import app.totaldrop.wear.ui.WearTransferStage
 import app.totaldrop.wear.ui.canAcceptIncomingLink
+import app.totaldrop.wear.ui.shouldEnableSecureWindow
+import app.totaldrop.wear.ui.shouldRedactAmbient
 import app.totaldrop.wear.ui.stageRequiresSecureWindow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.Locale
@@ -82,6 +89,13 @@ class WearBridgeAndSecurityTest {
         assertFalse(stageRequiresSecureWindow(WearTransferStage.Idle))
         assertTrue(canAcceptIncomingLink(WearTransferStage.Idle))
 
+        assertFalse(shouldEnableSecureWindow(WearTransferStage.Idle, WearScreen.Home, "", ""))
+        assertFalse(shouldRedactAmbient(WearTransferStage.Idle, WearScreen.Home, "", ""))
+        assertTrue(shouldEnableSecureWindow(WearTransferStage.Idle, WearScreen.Receive, "7-harbor-rocket", ""))
+        assertTrue(shouldRedactAmbient(WearTransferStage.Idle, WearScreen.Receive, "7-harbor-rocket", ""))
+        assertTrue(shouldEnableSecureWindow(WearTransferStage.Idle, WearScreen.Send, "", "secret note"))
+        assertTrue(shouldRedactAmbient(WearTransferStage.Idle, WearScreen.Send, "", "secret note"))
+
         assertTrue(stageRequiresSecureWindow(WearTransferStage.OfferAwaitingDecision(dummyOffer)))
         assertFalse(canAcceptIncomingLink(WearTransferStage.OfferAwaitingDecision(dummyOffer)))
 
@@ -90,6 +104,30 @@ class WearBridgeAndSecurityTest {
 
         assertTrue(stageRequiresSecureWindow(WearTransferStage.DoneText("secret", 6L)))
         assertFalse(canAcceptIncomingLink(WearTransferStage.DoneText("secret", 6L)))
+    }
+
+    @Test
+    fun phoneHandoffUrlGuardRejectsHiddenBidiAndMalformedUrls() {
+        assertEquals(
+            "https://example.org/docs",
+            WearPhoneHandoff.isSafePhoneHandoffUrl("  https://example.org/docs  ", shownHidden = false),
+        )
+        assertNull(WearPhoneHandoff.isSafePhoneHandoffUrl("https://example.org/docs", shownHidden = true))
+        assertNull(WearPhoneHandoff.isSafePhoneHandoffUrl("https://", shownHidden = false))
+        assertNull(WearPhoneHandoff.isSafePhoneHandoffUrl("https:///path", shownHidden = false))
+        assertNull(WearPhoneHandoff.isSafePhoneHandoffUrl("https://user@example.org/", shownHidden = false))
+        assertNull(WearPhoneHandoff.isSafePhoneHandoffUrl("http://example.org/", shownHidden = false))
+        assertNull(WearPhoneHandoff.isSafePhoneHandoffUrl("https://example.org/a b", shownHidden = false))
+    }
+
+    @Test
+    fun stopTransferTokenRejectsForgedOrEmptyTokens() {
+        assertNotNull(WearTransferJobService.processStopToken)
+        assertTrue(WearTransferJobService.processStopToken.length >= 64)
+        assertTrue(WearTransferJobService.isValidStopToken(WearTransferJobService.processStopToken))
+        assertFalse(WearTransferJobService.isValidStopToken(null))
+        assertFalse(WearTransferJobService.isValidStopToken(""))
+        assertFalse(WearTransferJobService.isValidStopToken("0".repeat(64)))
     }
 
     @Test

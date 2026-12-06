@@ -20,7 +20,7 @@
 
 ---
 
-Standalone, 100% native **Kotlin + Jetpack Compose for Wear OS Material 3** client for **TotalDrop** ([ADR 0027](https://github.com/totaldrop-app/totaldrop-core/blob/main/docs/decisions/0027-google-wear-os.md)), backed by the shared safe Rust post-quantum transfer core (`CPace` + `Noise XXpsk3` + `ML-KEM-768` + `STREAM`) via an audited JNI boundary (`crates/totaldrop-wear-jni`).
+Standalone, 100% native **Kotlin + Jetpack Compose for Wear OS Material 3** client for **TotalDrop** ([ADR 0029](https://github.com/totaldrop-app/totaldrop-core/blob/main/docs/decisions/0029-google-wear-os.md)), backed by the shared safe Rust post-quantum transfer core (`CPace` + `Noise XXpsk3` + `ML-KEM-768` + `STREAM`) via an audited JNI boundary (`crates/totaldrop-wear-jni`).
 
 ## Highlights
 

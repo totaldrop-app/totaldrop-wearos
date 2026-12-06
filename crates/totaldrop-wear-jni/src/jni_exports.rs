@@ -12,14 +12,22 @@
 //!   opaque monotonic `u64` handle IDs rather than raw pointers.
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::sync::Arc;
 
 use jni::JNIEnv;
-use jni::objects::{JClass, JObject, JString, JValue};
-use jni::sys::{jboolean, jlong, jobject, jstring};
+use jni::JavaVM;
+use jni::objects::{GlobalRef, JClass, JObject, JString, JValue};
+use jni::sys::{jboolean, jlong, jstring};
 
 use crate::bridge::{
     self, BridgeResult, MAX_JNI_TEXT_BYTES, WearTransferError, WearTransferEventDto,
 };
+
+fn clear_pending_exception(env: &mut JNIEnv<'_>) {
+    if env.exception_check().unwrap_or(false) {
+        let _ = env.exception_clear();
+    }
+}
 
 fn read_jstring(
     env: &mut JNIEnv<'_>,
@@ -29,9 +37,15 @@ fn read_jstring(
     if input.is_null() {
         return Err(WearTransferError::other("null JNI string argument"));
     }
-    let java_str = env
-        .get_string(input)
-        .map_err(|e| WearTransferError::other(format!("JNI string read failed: {e}")))?;
+    let java_str = match env.get_string(input) {
+        Ok(s) => s,
+        Err(e) => {
+            clear_pending_exception(env);
+            return Err(WearTransferError::other(format!(
+                "JNI string read failed: {e}"
+            )));
+        }
+    };
     let rust_str: String = java_str.into();
     if rust_str.len() > max_bytes {
         return Err(WearTransferError::other(
@@ -55,7 +69,10 @@ fn read_optional_jstring(
 fn to_jstring(env: &mut JNIEnv<'_>, value: &str) -> jstring {
     match env.new_string(value) {
         Ok(s) => s.into_raw(),
-        Err(_) => std::ptr::null_mut(),
+        Err(_) => {
+            clear_pending_exception(env);
+            std::ptr::null_mut()
+        }
     }
 }
 
@@ -67,35 +84,62 @@ fn jlong_from_handle(handle: u64) -> jlong {
     i64::try_from(handle).unwrap_or(0)
 }
 
-fn make_event_callback(
-    env: &JNIEnv<'_>,
-    sink: JObject<'_>,
-) -> Option<impl FnMut(WearTransferEventDto) + Send + 'static> {
-    if sink.is_null() {
-        return None;
+#[derive(Clone)]
+struct JniEventSink {
+    vm: Arc<JavaVM>,
+    global_sink: Arc<GlobalRef>,
+}
+
+impl JniEventSink {
+    fn new(env: &mut JNIEnv<'_>, sink: &JObject<'_>) -> Option<Self> {
+        if sink.is_null() {
+            return None;
+        }
+        let vm = match env.get_java_vm() {
+            Ok(vm) => Arc::new(vm),
+            Err(_) => {
+                clear_pending_exception(env);
+                return None;
+            }
+        };
+        let global_sink = match env.new_global_ref(sink) {
+            Ok(g) => Arc::new(g),
+            Err(_) => {
+                clear_pending_exception(env);
+                return None;
+            }
+        };
+        Some(Self { vm, global_sink })
     }
-    let vm = env.get_java_vm().ok()?;
-    let global_sink = env.new_global_ref(sink).ok()?;
-    Some(move |event: WearTransferEventDto| {
+
+    fn emit(&self, event: WearTransferEventDto) {
         let Ok(json) = serde_json::to_string(&event) else {
             return;
         };
-        let Ok(mut thread_env) = vm.attach_current_thread() else {
+        let Ok(mut thread_env) = self.vm.attach_current_thread() else {
             return;
         };
-        if let Ok(jjson) = thread_env.new_string(json) {
-            let arg = JValue::Object(&jjson);
-            let _ = thread_env.call_method(
-                global_sink.as_obj(),
-                "onEventJson",
-                "(Ljava/lang/String;)V",
-                &[arg],
-            );
-            if thread_env.exception_check().unwrap_or(false) {
-                let _ = thread_env.exception_clear();
+        // Pop the local JNI frame after every callback so high-frequency progress
+        // events never overflow the ART local reference table.
+        let _ = thread_env.with_local_frame(16, |frame_env| -> jni::errors::Result<()> {
+            match frame_env.new_string(&json) {
+                Ok(jjson) => {
+                    let arg = JValue::Object(&jjson);
+                    let _ = frame_env.call_method(
+                        self.global_sink.as_obj(),
+                        "onEventJson",
+                        "(Ljava/lang/String;)V",
+                        &[arg],
+                    );
+                    clear_pending_exception(frame_env);
+                }
+                Err(_) => {
+                    clear_pending_exception(frame_env);
+                }
             }
-        }
-    })
+            Ok(())
+        });
+    }
 }
 
 /// Returns the default rendezvous server URL (`wss://rendezvous.totaldrop.app`).
@@ -376,23 +420,35 @@ pub extern "system" fn Java_app_totaldrop_wear_NativeWearBridge_nativePrepareSen
 /// Runs a prepared send session, streaming JSON events to `sink.onEventJson(String)`.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_app_totaldrop_wear_NativeWearBridge_nativeRunSend<'local>(
-    env: JNIEnv<'local>,
+    mut env: JNIEnv<'local>,
     _class: JClass<'local>,
     session_id: jlong,
     stopper_id: jlong,
-    sink: jobject,
+    sink: JObject<'local>,
 ) {
-    let _ = catch_unwind(AssertUnwindSafe(|| {
-        // SAFETY: `sink` is a valid local JNI reference passed directly from Kotlin.
-        let sink_obj = unsafe { JObject::from_raw(sink) };
-        if let Some(cb) = make_event_callback(&env, sink_obj) {
-            bridge::run_send(
-                handle_from_jlong(session_id),
-                handle_from_jlong(stopper_id),
-                cb,
-            );
+    let session_handle = handle_from_jlong(session_id);
+    let stopper_handle = handle_from_jlong(stopper_id);
+    let event_sink = match catch_unwind(AssertUnwindSafe(|| JniEventSink::new(&mut env, &sink))) {
+        Ok(Some(s)) => s,
+        _ => {
+            bridge::dispose_send_session(session_handle);
+            return;
         }
+    };
+    let fallback_sink = event_sink.clone();
+    let run_result = catch_unwind(AssertUnwindSafe(move || {
+        bridge::run_send(session_handle, stopper_handle, move |ev| {
+            event_sink.emit(ev)
+        });
     }));
+    if run_result.is_err() {
+        bridge::dispose_send_session(session_handle);
+        let _ = catch_unwind(AssertUnwindSafe(|| {
+            fallback_sink.emit(WearTransferEventDto::failed(WearTransferError::other(
+                "native send bridge panicked",
+            )));
+        }));
+    }
 }
 
 /// Connects to a sender using `code` and returns a `BridgeResult<WearIncomingOfferDto>` JSON string.
@@ -430,45 +486,84 @@ pub extern "system" fn Java_app_totaldrop_wear_NativeWearBridge_nativeAcceptOffe
     offer_id: jlong,
     destination: JString<'local>,
     stopper_id: jlong,
-    sink: jobject,
+    sink: JObject<'local>,
 ) {
-    let _ = catch_unwind(AssertUnwindSafe(|| {
-        let Ok(dest) = read_jstring(&mut env, &destination, bridge::MAX_JNI_LINK_BYTES) else {
+    let offer_handle = handle_from_jlong(offer_id);
+    let stopper_handle = handle_from_jlong(stopper_id);
+    let event_sink = match catch_unwind(AssertUnwindSafe(|| JniEventSink::new(&mut env, &sink))) {
+        Ok(Some(s)) => s,
+        _ => {
+            bridge::dispose_offer(offer_handle);
             return;
-        };
-        // SAFETY: `sink` is a valid local JNI reference passed directly from Kotlin.
-        let sink_obj = unsafe { JObject::from_raw(sink) };
-        if let Some(cb) = make_event_callback(&env, sink_obj) {
-            bridge::accept_offer(
-                handle_from_jlong(offer_id),
-                dest,
-                handle_from_jlong(stopper_id),
-                cb,
-            );
         }
+    };
+    let dest = match catch_unwind(AssertUnwindSafe(|| {
+        read_jstring(&mut env, &destination, bridge::MAX_JNI_LINK_BYTES)
+    })) {
+        Ok(Ok(dest)) => dest,
+        Ok(Err(err)) => {
+            bridge::dispose_offer(offer_handle);
+            let _ = catch_unwind(AssertUnwindSafe(|| {
+                event_sink.emit(WearTransferEventDto::failed(err));
+            }));
+            return;
+        }
+        Err(_) => {
+            bridge::dispose_offer(offer_handle);
+            let _ = catch_unwind(AssertUnwindSafe(|| {
+                event_sink.emit(WearTransferEventDto::failed(WearTransferError::other(
+                    "native accept destination read panicked",
+                )));
+            }));
+            return;
+        }
+    };
+    let fallback_sink = event_sink.clone();
+    let run_result = catch_unwind(AssertUnwindSafe(move || {
+        bridge::accept_offer(offer_handle, dest, stopper_handle, move |ev| {
+            event_sink.emit(ev)
+        });
     }));
+    if run_result.is_err() {
+        bridge::dispose_offer(offer_handle);
+        let _ = catch_unwind(AssertUnwindSafe(|| {
+            fallback_sink.emit(WearTransferEventDto::failed(WearTransferError::other(
+                "native accept bridge panicked",
+            )));
+        }));
+    }
 }
 
 /// Accepts an incoming text note offer in memory, streaming JSON events to `sink.onEventJson(String)`.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_app_totaldrop_wear_NativeWearBridge_nativeAcceptText<'local>(
-    env: JNIEnv<'local>,
+    mut env: JNIEnv<'local>,
     _class: JClass<'local>,
     offer_id: jlong,
     stopper_id: jlong,
-    sink: jobject,
+    sink: JObject<'local>,
 ) {
-    let _ = catch_unwind(AssertUnwindSafe(|| {
-        // SAFETY: `sink` is a valid local JNI reference passed directly from Kotlin.
-        let sink_obj = unsafe { JObject::from_raw(sink) };
-        if let Some(cb) = make_event_callback(&env, sink_obj) {
-            bridge::accept_text(
-                handle_from_jlong(offer_id),
-                handle_from_jlong(stopper_id),
-                cb,
-            );
+    let offer_handle = handle_from_jlong(offer_id);
+    let stopper_handle = handle_from_jlong(stopper_id);
+    let event_sink = match catch_unwind(AssertUnwindSafe(|| JniEventSink::new(&mut env, &sink))) {
+        Ok(Some(s)) => s,
+        _ => {
+            bridge::dispose_offer(offer_handle);
+            return;
         }
+    };
+    let fallback_sink = event_sink.clone();
+    let run_result = catch_unwind(AssertUnwindSafe(move || {
+        bridge::accept_text(offer_handle, stopper_handle, move |ev| event_sink.emit(ev));
     }));
+    if run_result.is_err() {
+        bridge::dispose_offer(offer_handle);
+        let _ = catch_unwind(AssertUnwindSafe(|| {
+            fallback_sink.emit(WearTransferEventDto::failed(WearTransferError::other(
+                "native accept text bridge panicked",
+            )));
+        }));
+    }
 }
 
 /// Declines an incoming offer and returns a `BridgeResult<bool>` JSON string.

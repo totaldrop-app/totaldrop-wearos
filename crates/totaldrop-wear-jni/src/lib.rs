@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 The TotalDrop Contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Audited Rust JNI boundary for **TotalDrop on Google Wear OS** (ADR 0027).
+//! Audited Rust JNI boundary for **TotalDrop on Google Wear OS** (ADR 0029).
 //!
 //! All cryptography (`totaldrop-crypto`), wire protocol parsing (`totaldrop-proto`),
 //! transfer orchestration (`totaldrop-core`), and 35-language localization

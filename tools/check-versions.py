@@ -2,7 +2,7 @@
 # SPDX-FileCopyrightText: 2026 The TotalDrop Contributors
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-"""Enforce single-source version, SDK, and Google Play versionCode parity across totaldrop-wearos (ADR 0026 & ADR 0027)."""
+"""Enforce single-source version, SDK, and Google Play versionCode parity across totaldrop-wearos (ADR 0026 & ADR 0029)."""
 
 from __future__ import annotations
 
@@ -29,7 +29,7 @@ def main() -> int:
     assert app_id == "app.totaldrop", f"Expected shared Play applicationId 'app.totaldrop', got {app_id!r}"
     assert play_base == 30_000_000, f"Wear OS Play versionCode base must be 30_000_000, got {play_base}"
     assert play_code == play_base + build, f"play_version_code ({play_code}) != base + build ({play_base + build})"
-    assert min_sdk >= 34, f"Wear OS minSdk must be >= 34 (ADR 0010 / ADR 0027), got {min_sdk}"
+    assert min_sdk >= 34, f"Wear OS minSdk must be >= 34 (ADR 0010 / ADR 0029), got {min_sdk}"
     assert target_sdk >= 35, f"Wear OS targetSdk must be >= 35 for Google Play, got {target_sdk}"
     assert compile_sdk >= target_sdk, f"compileSdk ({compile_sdk}) < targetSdk ({target_sdk})"
 
@@ -46,6 +46,11 @@ def main() -> int:
             (rf'applicationId\s*=\s*"{re.escape(app_id)}"', f"applicationId = {app_id}"),
             (rf'versionName\s*=\s*"{re.escape(version)}"', f"versionName = {version}"),
             (rf"versionCode\s*=\s*{play_code}\b", f"versionCode = {play_code}"),
+            (rf"wearBuildNumber\s*=\s*{build}\b", f"wearBuildNumber = {build}"),
+            (
+                rf"wearVersionCodeBase\s*=\s*(?:{play_base}|30_000_000)\b",
+                f"wearVersionCodeBase = {play_base}",
+            ),
             (rf"minSdk\s*=\s*{min_sdk}\b", f"minSdk = {min_sdk}"),
             (rf"compileSdk\s*=\s*{compile_sdk}\b", f"compileSdk = {compile_sdk}"),
             (rf"targetSdk\s*=\s*{target_sdk}\b", f"targetSdk = {target_sdk}"),

@@ -2,7 +2,7 @@
 # SPDX-FileCopyrightText: 2026 The TotalDrop Contributors
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-"""CI verifier for isolated `subplatforms/<format>/<arch>/` units in `totaldrop-wearos` (ADR 0020 & ADR 0027)."""
+"""CI verifier for isolated `subplatforms/<format>/<arch>/` units in `totaldrop-wearos` (ADR 0020 & ADR 0029)."""
 
 from __future__ import annotations
 
