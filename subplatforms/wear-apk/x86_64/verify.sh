@@ -2,7 +2,7 @@
 # SPDX-FileCopyrightText: 2026 The TotalDrop Contributors
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
-# Isolated sub-platform artifact & provenance verifier for `wearos-wear-apk-x86_64` (ADR 0020 & ADR 0027).
+# Isolated sub-platform artifact & provenance verifier for `wearos-wear-apk-x86_64` (ADR 0020 & ADR 0029).
 
 set -eu
 
@@ -16,7 +16,9 @@ if [ "${1:-}" = "--check-recipe" ]; then
   [ -f "$WORKFLOW" ] || { echo "missing workflow $WORKFLOW" >&2; exit 1; }
   sh -n "$UNIT_DIR/build.sh"
   sh -n "$UNIT_DIR/verify.sh"
-  grep -q 'wearos-wear-apk-x86_64-v\*' "$WORKFLOW"
+  grep -q 'wear-release.yml' "$WORKFLOW"
+  ! grep -q 'id-token: write' "$WORKFLOW"
+  ! grep -q 'attestations: write' "$WORKFLOW"
   echo "verify check ok: wearos-wear-apk-x86_64"
   exit 0
 fi

@@ -30,7 +30,7 @@ import com.google.common.util.concurrent.ListenableFuture
 import java.util.Locale
 
 /**
- * Wear OS Material 3 Quick Transfer Tile (ADR 0027):
+ * Wear OS Material 3 Quick Transfer Tile (ADR 0029):
  * provides one-tap Receive and Quick Send entry points directly from the watch Tile carousel,
  * localizing labels via compiled-in Rust `totaldrop-l10n` across all 35 languages.
  */

@@ -5,9 +5,11 @@ package app.totaldrop.wear.ui
 
 import android.app.RemoteInput
 import android.content.ClipData
+import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.os.PersistableBundle
 import android.view.inputmethod.EditorInfo
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -85,7 +87,9 @@ import app.totaldrop.wear.inscribedSquareDp
 import app.totaldrop.wear.theme.KoseMark
 import app.totaldrop.wear.theme.TotalDropWearColors
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.Locale
 
@@ -120,7 +124,7 @@ sealed interface WearTransferStage {
 }
 
 /**
- * Determines whether FLAG_SECURE must be enabled on the watch window (ADR 0027):
+ * Determines whether FLAG_SECURE must be enabled on the watch window (ADR 0029):
  * protects transfer codes, QR codes, 4-word verification phrases, and received text notes
  * from appearing in Recents thumbnails or screen captures.
  */
@@ -132,6 +136,37 @@ fun stageRequiresSecureWindow(stage: WearTransferStage): Boolean = when (stage) 
     -> true
     else -> false
 }
+
+/**
+ * Full window-privacy check (ADR 0029): protects active sensitive stages as well as
+ * `Idle` entry screens whenever a transfer code or outbound note draft is present.
+ */
+fun shouldEnableSecureWindow(
+    stage: WearTransferStage,
+    screen: WearScreen,
+    receiveCodeInput: String,
+    sendNoteDraft: String,
+): Boolean {
+    if (stageRequiresSecureWindow(stage)) return true
+    if (stage is WearTransferStage.Idle) {
+        if (screen == WearScreen.Receive && receiveCodeInput.isNotBlank()) return true
+        if (screen == WearScreen.Send && sendNoteDraft.isNotBlank()) return true
+    }
+    return false
+}
+
+/**
+ * Ambient / Always-On display redaction check (ADR 0029): redacts every non-Idle
+ * transfer stage as well as `Idle` entry screens holding a code or draft note.
+ */
+fun shouldRedactAmbient(
+    stage: WearTransferStage,
+    screen: WearScreen,
+    receiveCodeInput: String,
+    sendNoteDraft: String,
+): Boolean = stage !is WearTransferStage.Idle ||
+    (screen == WearScreen.Receive && receiveCodeInput.isNotBlank()) ||
+    (screen == WearScreen.Send && sendNoteDraft.isNotBlank())
 
 /**
  * Active-session isolation guard (T19): incoming links must never overwrite an active
@@ -167,6 +202,7 @@ fun TotalDropWearApp(
     var stage by remember { mutableStateOf<WearTransferStage>(WearTransferStage.Idle) }
     var receiveCodeInput by remember { mutableStateOf("") }
     var receiveCodeError by remember { mutableStateOf<String?>(null) }
+    var sendNoteDraft by remember { mutableStateOf("") }
     var linkBusyBanner by remember { mutableStateOf<String?>(null) }
     var privacyMode by remember { mutableStateOf(false) }
     var strongCode by remember { mutableStateOf(false) }
@@ -175,10 +211,24 @@ fun TotalDropWearApp(
     var activeStopper by remember { mutableStateOf<WearStopperHandle?>(null) }
     var activeJob by remember { mutableStateOf<Job?>(null) }
     var activeNetwork by remember { mutableStateOf<WearHighBandwidthNetwork?>(null) }
+    var pendingOffer by remember { mutableStateOf<WearIncomingOffer?>(null) }
+    var pendingSendSession by remember { mutableStateOf<WearSendSession?>(null) }
+
+    fun disposePendingHandles() {
+        pendingOffer?.let { offer ->
+            pendingOffer = null
+            bridge.disposeOffer(offer)
+        }
+        pendingSendSession?.let { session ->
+            pendingSendSession = null
+            bridge.disposeSendSession(session)
+        }
+    }
 
     fun releaseTransferResources() {
         activeJob?.cancel()
         activeJob = null
+        disposePendingHandles()
         activeStopper?.close()
         activeStopper = null
         activeNetwork?.close()
@@ -202,8 +252,10 @@ fun TotalDropWearApp(
         }
     }
 
-    LaunchedEffect(stage) {
-        onSensitiveScreenChanged(stageRequiresSecureWindow(stage))
+    LaunchedEffect(stage, screen, receiveCodeInput, sendNoteDraft) {
+        onSensitiveScreenChanged(
+            shouldEnableSecureWindow(stage, screen, receiveCodeInput, sendNoteDraft),
+        )
     }
 
     LaunchedEffect(stopSignal) {
@@ -274,22 +326,43 @@ fun TotalDropWearApp(
         )
         stage = WearTransferStage.Connecting(l10n["receiveConnecting"])
         activeJob = scope.launch {
-            val result = bridge.connectReceive(serverUrl, normalized, privacyMode, stopper)
-            result.fold(
-                onSuccess = { offer ->
-                    stage = WearTransferStage.OfferAwaitingDecision(offer)
-                },
-                onFailure = { err ->
-                    val wearErr = (err as? WearTransferError)
-                        ?: WearTransferError(WearErrorKind.Other, err.message.orEmpty())
-                    releaseTransferResources()
-                    stage = WearTransferStage.Failed(wearErr)
-                },
-            )
+            var handedOffOffer = false
+            var createdOffer: WearIncomingOffer? = null
+            try {
+                val result = bridge.connectReceive(serverUrl, normalized, privacyMode, stopper)
+                result.fold(
+                    onSuccess = { offer ->
+                        createdOffer = offer
+                        pendingOffer = offer
+                        stage = WearTransferStage.OfferAwaitingDecision(offer)
+                        handedOffOffer = true
+                    },
+                    onFailure = { err ->
+                        val wearErr = (err as? WearTransferError)
+                            ?: WearTransferError(WearErrorKind.Other, err.message.orEmpty())
+                        releaseTransferResources()
+                        stage = WearTransferStage.Failed(wearErr)
+                    },
+                )
+            } finally {
+                if (!handedOffOffer) {
+                    withContext(NonCancellable) {
+                        createdOffer?.let { offer ->
+                            if (pendingOffer?.handle == offer.handle) {
+                                pendingOffer = null
+                            }
+                            bridge.disposeOffer(offer)
+                        }
+                    }
+                }
+            }
         }
     }
 
     fun acceptIncomingOffer(offer: WearIncomingOffer) {
+        if (pendingOffer?.handle == offer.handle) {
+            pendingOffer = null
+        }
         val stopper = activeStopper ?: bridge.newStopper().also { activeStopper = it }
         stage = WearTransferStage.Running(
             isSending = false,
@@ -298,50 +371,70 @@ fun TotalDropWearApp(
             words = offer.words,
         )
         activeJob = scope.launch {
-            val flow = if (offer.isText) {
-                bridge.acceptText(offer, stopper)
-            } else {
-                bridge.acceptOffer(offer, downloadsDirectory.absolutePath, stopper)
-            }
-            flow.collect { event ->
-                when (event.kind) {
-                    WearEventKind.Progress -> {
-                        stage = WearTransferStage.Running(
-                            isSending = false,
-                            done = event.done,
-                            total = event.total,
-                            words = offer.words,
-                        )
-                    }
-                    WearEventKind.Finished -> {
-                        val summary = event.summary
-                        releaseTransferResources()
-                        stage = if (summary?.text != null) {
-                            WearTransferStage.DoneText(summary.text, summary.bytes)
-                        } else {
-                            WearTransferStage.DoneFiles(
+            var completed = false
+            try {
+                val flow = if (offer.isText) {
+                    bridge.acceptText(offer, stopper)
+                } else {
+                    bridge.acceptOffer(offer, downloadsDirectory.absolutePath, stopper)
+                }
+                flow.collect { event ->
+                    when (event.kind) {
+                        WearEventKind.Progress -> {
+                            stage = WearTransferStage.Running(
                                 isSending = false,
-                                filesOk = summary?.filesOk ?: 0L,
-                                bytes = summary?.bytes ?: 0L,
+                                done = event.done,
+                                total = event.total,
+                                words = offer.words,
                             )
                         }
+                        WearEventKind.Finished -> {
+                            completed = true
+                            val summary = event.summary
+                            releaseTransferResources()
+                            stage = if (summary?.text != null) {
+                                WearTransferStage.DoneText(summary.text, summary.bytes)
+                            } else {
+                                WearTransferStage.DoneFiles(
+                                    isSending = false,
+                                    filesOk = summary?.filesOk ?: 0L,
+                                    bytes = summary?.bytes ?: 0L,
+                                )
+                            }
+                        }
+                        WearEventKind.Failed -> {
+                            completed = true
+                            val err = event.error ?: WearTransferError(WearErrorKind.Other, "Failed")
+                            releaseTransferResources()
+                            stage = WearTransferStage.Failed(err)
+                        }
+                        else -> Unit
                     }
-                    WearEventKind.Failed -> {
-                        val err = event.error ?: WearTransferError(WearErrorKind.Other, "Failed")
-                        releaseTransferResources()
-                        stage = WearTransferStage.Failed(err)
+                }
+            } finally {
+                if (!completed) {
+                    withContext(NonCancellable) {
+                        bridge.disposeOffer(offer)
                     }
-                    else -> Unit
                 }
             }
         }
     }
 
     fun declineIncomingOffer(offer: WearIncomingOffer) {
+        if (pendingOffer?.handle == offer.handle) {
+            pendingOffer = null
+        }
         scope.launch {
-            bridge.declineOffer(offer)
-            releaseTransferResources()
-            stage = WearTransferStage.Idle
+            try {
+                bridge.declineOffer(offer)
+            } finally {
+                withContext(NonCancellable) {
+                    bridge.disposeOffer(offer)
+                    releaseTransferResources()
+                    stage = WearTransferStage.Idle
+                }
+            }
         }
     }
 
@@ -361,57 +454,77 @@ fun TotalDropWearApp(
         )
         stage = WearTransferStage.Connecting(l10n["sendPreparing"])
         activeJob = scope.launch {
-            val prep = bridge.prepareSendText(serverUrl, text, strongCode, privacyMode, stopper)
-            prep.fold(
-                onSuccess = { session ->
-                    stage = WearTransferStage.WaitingPeer(session)
-                    bridge.runSend(session, stopper).collect { event ->
-                        when (event.kind) {
-                            WearEventKind.Connected -> {
-                                stage = WearTransferStage.WaitingPeer(session, event.words)
+            var createdSession: WearSendSession? = null
+            var consumedByRunSend = false
+            try {
+                val prep = bridge.prepareSendText(serverUrl, text, strongCode, privacyMode, stopper)
+                prep.fold(
+                    onSuccess = { session ->
+                        createdSession = session
+                        pendingSendSession = session
+                        sendNoteDraft = ""
+                        stage = WearTransferStage.WaitingPeer(session)
+                        consumedByRunSend = true
+                        pendingSendSession = null
+                        bridge.runSend(session, stopper).collect { event ->
+                            when (event.kind) {
+                                WearEventKind.Connected -> {
+                                    stage = WearTransferStage.WaitingPeer(session, event.words)
+                                }
+                                WearEventKind.Progress -> {
+                                    val currentWords = (stage as? WearTransferStage.WaitingPeer)?.words
+                                        ?: (stage as? WearTransferStage.Running)?.words
+                                        ?: emptyList()
+                                    stage = WearTransferStage.Running(
+                                        isSending = true,
+                                        done = event.done,
+                                        total = event.total,
+                                        words = currentWords,
+                                    )
+                                }
+                                WearEventKind.Finished -> {
+                                    val summary = event.summary
+                                    releaseTransferResources()
+                                    stage = WearTransferStage.DoneFiles(
+                                        isSending = true,
+                                        filesOk = summary?.filesOk ?: 1L,
+                                        bytes = summary?.bytes ?: session.totalBytes,
+                                    )
+                                }
+                                WearEventKind.Failed -> {
+                                    val err = event.error ?: WearTransferError(WearErrorKind.Other, "Failed")
+                                    releaseTransferResources()
+                                    stage = WearTransferStage.Failed(err)
+                                }
+                                else -> Unit
                             }
-                            WearEventKind.Progress -> {
-                                val currentWords = (stage as? WearTransferStage.WaitingPeer)?.words
-                                    ?: (stage as? WearTransferStage.Running)?.words
-                                    ?: emptyList()
-                                stage = WearTransferStage.Running(
-                                    isSending = true,
-                                    done = event.done,
-                                    total = event.total,
-                                    words = currentWords,
-                                )
+                        }
+                    },
+                    onFailure = { err ->
+                        val wearErr = (err as? WearTransferError)
+                            ?: WearTransferError(WearErrorKind.Other, err.message.orEmpty())
+                        releaseTransferResources()
+                        stage = WearTransferStage.Failed(wearErr)
+                    },
+                )
+            } finally {
+                if (!consumedByRunSend) {
+                    withContext(NonCancellable) {
+                        createdSession?.let { session ->
+                            if (pendingSendSession?.handle == session.handle) {
+                                pendingSendSession = null
                             }
-                            WearEventKind.Finished -> {
-                                val summary = event.summary
-                                releaseTransferResources()
-                                stage = WearTransferStage.DoneFiles(
-                                    isSending = true,
-                                    filesOk = summary?.filesOk ?: 1L,
-                                    bytes = summary?.bytes ?: session.totalBytes,
-                                )
-                            }
-                            WearEventKind.Failed -> {
-                                val err = event.error ?: WearTransferError(WearErrorKind.Other, "Failed")
-                                releaseTransferResources()
-                                stage = WearTransferStage.Failed(err)
-                            }
-                            else -> Unit
+                            bridge.disposeSendSession(session)
                         }
                     }
-                },
-                onFailure = { err ->
-                    val wearErr = (err as? WearTransferError)
-                        ?: WearTransferError(WearErrorKind.Other, err.message.orEmpty())
-                    releaseTransferResources()
-                    stage = WearTransferStage.Failed(wearErr)
-                },
-            )
+                }
+            }
         }
     }
 
-    // Always-On Ambient Mode redaction guard (ADR 0027):
-    // NEVER render transfer codes, QR codes, filenames, or received text on ambient displays.
-    if (isAmbient && stage !is WearTransferStage.Idle) {
+    // Always-On Ambient Mode redaction guard (ADR 0029):
+    // NEVER render transfer codes, QR codes, entered drafts, filenames, or received text on ambient displays.
+    if (isAmbient && shouldRedactAmbient(stage, screen, receiveCodeInput, sendNoteDraft)) {
         AmbientRedactedScreen(stage = stage, l10n = l10n)
         return
     }
@@ -519,8 +632,13 @@ fun TotalDropWearApp(
                     )
                     WearScreen.Send -> SendNoteScreen(
                         l10n = l10n,
+                        noteDraft = sendNoteDraft,
+                        onDraftChanged = { sendNoteDraft = it },
                         onSendText = { startQuickTextSend(it) },
-                        onBack = { screen = WearScreen.Home },
+                        onBack = {
+                            sendNoteDraft = ""
+                            screen = WearScreen.Home
+                        },
                     )
                     WearScreen.Settings -> SettingsScreen(
                         l10n = l10n,
@@ -737,18 +855,19 @@ private fun ReceiveScreen(
 @Composable
 private fun SendNoteScreen(
     l10n: WearL10nBundle,
+    noteDraft: String,
+    onDraftChanged: (String) -> Unit,
     onSendText: (String) -> Unit,
     onBack: () -> Unit,
 ) {
     val listState = rememberScalingLazyListState()
-    var noteDraft by remember { mutableStateOf("") }
     val remoteInputLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult(),
     ) { result ->
         val bundle = result.data?.let { RemoteInput.getResultsFromIntent(it) }
         val entered = bundle?.getCharSequence(KEY_NOTE_INPUT)?.toString()
         if (!entered.isNullOrBlank()) {
-            noteDraft = entered
+            onDraftChanged(entered)
         }
     }
 
@@ -895,7 +1014,7 @@ private fun SendCodeQrScreen(
 }
 
 /**
- * Incoming offer decision screen (ADR 0027):
+ * Incoming offer decision screen (ADR 0029):
  * - Displays all four English SAS verification words in isolated LTR pills.
  * - Sanitizes untrusted peer filenames via Rust `revealControls`.
  * - Places **Decline** first to prevent accidental acceptance and NEVER binds
@@ -1134,8 +1253,8 @@ private fun ReceivedTextScreen(
     val listState = rememberScalingLazyListState()
     val shown = remember(rawText) { bridge.shownText(rawText) }
     var copied by remember { mutableStateOf(false) }
-    val trimmedUrl = remember(rawText) {
-        rawText.trim().takeIf { it.startsWith("https://") && !it.any(Char::isWhitespace) }
+    val safeHandoffUrl = remember(rawText, shown.hidden) {
+        WearPhoneHandoff.isSafePhoneHandoffUrl(rawText, shown.hidden)
     }
 
     ScreenScaffold(scrollState = listState) {
@@ -1181,7 +1300,12 @@ private fun ReceivedTextScreen(
                 FilledTonalButton(
                     onClick = {
                         val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                        cm?.setPrimaryClip(ClipData.newPlainText("TotalDrop", rawText))
+                        val clip = ClipData.newPlainText("TotalDrop", rawText).apply {
+                            description.extras = PersistableBundle().apply {
+                                putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
+                            }
+                        }
+                        cm?.setPrimaryClip(clip)
                         copied = true
                     },
                     modifier = Modifier.fillMaxWidth(),
@@ -1189,15 +1313,15 @@ private fun ReceivedTextScreen(
                     Text(text = if (copied) l10n["textCopied"] else l10n["copyText"])
                 }
             }
-            if (trimmedUrl != null) {
+            if (safeHandoffUrl != null) {
                 item {
                     OutlinedButton(
                         onClick = {
-                            scope.launch { WearPhoneHandoff.openUrlOnPairedPhone(context, trimmedUrl) }
+                            scope.launch { WearPhoneHandoff.openUrlOnPairedPhone(context, safeHandoffUrl) }
                         },
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Text(text = "Open on phone", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(text = l10n["openOnPhone"], maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }

@@ -5,7 +5,7 @@
 
 Every packaging or verification target in **`totaldrop-app/totaldrop-wearos`** follows
 [ADR 0020](https://github.com/totaldrop-app/totaldrop-core/blob/main/docs/decisions/0020-modular-subplatform-matrix.md)
-and [ADR 0027](https://github.com/totaldrop-app/totaldrop-core/blob/main/docs/decisions/0027-google-wear-os.md):
+and [ADR 0029](https://github.com/totaldrop-app/totaldrop-core/blob/main/docs/decisions/0029-google-wear-os.md):
 
 - Deterministic builds pinned with `SOURCE_DATE_EPOCH`.
 - Isolated per-format × per-CPU/ABI recipe directories so failures or dependencies never bleed across sibling architectures.

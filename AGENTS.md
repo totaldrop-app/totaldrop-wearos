@@ -26,7 +26,7 @@ these rules without exception:
      repository (user-facing 35-language translations under `l10n/` are the sole
      intentional localization files).
 
-3. **Security & Architecture Invariants (`ADR 0027`):**
+3. **Security & Architecture Invariants (`ADR 0029`):**
    - All cryptography, PAKE (`CPace`), post-quantum hybrid handshakes
      (`Noise XXpsk3` + `ML-KEM-768`), wire parsers, and path-confinement helpers
      live strictly in safe Rust (`crates/totaldrop-{crypto,proto,core,l10n}`) with
@@ -41,7 +41,7 @@ these rules without exception:
      screens, Always-On Ambient Mode secret redaction, Decline-first incoming offers,
      and prohibition of one-handed gestures on offer acceptance.
 
-4. **Google Play Single-Listing & Sub-Platform Isolation (`ADR 0020`, `ADR 0027`):**
+4. **Google Play Single-Listing & Sub-Platform Isolation (`ADR 0020`, `ADR 0029`):**
    - `ui-wear-os/` shares `applicationId = "app.totaldrop"` on Google Play's Wear OS
      form-factor track (`android.hardware.type.watch` required, `standalone = true`),
      with non-overlapping `versionCode >= 30_000_000` (`versions.json` is the single

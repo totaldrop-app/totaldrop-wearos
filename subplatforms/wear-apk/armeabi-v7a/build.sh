@@ -2,7 +2,7 @@
 # SPDX-FileCopyrightText: 2026 The TotalDrop Contributors
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
-# Isolated sub-platform build entry point for `wearos-wear-apk-armeabi-v7a` (ADR 0020 & ADR 0027).
+# Isolated sub-platform build entry point for `wearos-wear-apk-armeabi-v7a` (ADR 0020 & ADR 0029).
 
 set -eu
 

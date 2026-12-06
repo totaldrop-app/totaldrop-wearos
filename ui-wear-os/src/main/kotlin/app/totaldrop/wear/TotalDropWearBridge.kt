@@ -24,9 +24,13 @@ import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
 import com.google.zxing.qrcode.QRCodeWriter
 import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.channels.trySendBlocking
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -515,7 +519,7 @@ class JniTotalDropWearBridge : TotalDropWearBridge {
     private fun streamEvents(block: (WearNativeEventSink) -> Unit): Flow<WearTransferEvent> =
         callbackFlow {
             if (!NativeWearBridge.loaded) {
-                trySend(
+                trySendBlocking(
                     WearTransferEvent(
                         kind = WearEventKind.Failed,
                         error = WearTransferError(
@@ -527,29 +531,53 @@ class JniTotalDropWearBridge : TotalDropWearBridge {
                 close()
                 return@callbackFlow
             }
+            val terminalEmitted = AtomicBoolean(false)
             val sink = object : WearNativeEventSink {
                 override fun onEventJson(eventJson: String) {
                     val event = WearBridgeJson.parseTransferEvent(eventJson)
-                    trySend(event)
-                    if (event.kind == WearEventKind.Finished || event.kind == WearEventKind.Failed) {
+                    val isTerminal =
+                        event.kind == WearEventKind.Finished || event.kind == WearEventKind.Failed
+                    if (isTerminal) {
+                        terminalEmitted.set(true)
+                        trySendBlocking(event)
                         close()
+                    } else {
+                        trySend(event)
                     }
                 }
             }
-            withContext(Dispatchers.IO) {
-                runCatching { block(sink) }.onFailure { err ->
-                    trySend(
+            try {
+                withContext(Dispatchers.IO) {
+                    block(sink)
+                }
+            } catch (err: CancellationException) {
+                throw err
+            } catch (err: Throwable) {
+                if (terminalEmitted.compareAndSet(false, true)) {
+                    trySendBlocking(
                         WearTransferEvent(
                             kind = WearEventKind.Failed,
                             error = (err as? WearTransferError)
                                 ?: WearTransferError(WearErrorKind.Other, err.message.orEmpty()),
                         ),
                     )
-                    close()
                 }
+            } finally {
+                if (terminalEmitted.compareAndSet(false, true)) {
+                    trySendBlocking(
+                        WearTransferEvent(
+                            kind = WearEventKind.Failed,
+                            error = WearTransferError(
+                                kind = WearErrorKind.Other,
+                                detail = "Transfer ended without a terminal event.",
+                            ),
+                        ),
+                    )
+                }
+                close()
             }
             awaitClose { }
-        }
+        }.buffer(Channel.UNLIMITED)
 
     companion object {
         const val DEFAULT_RENDEZVOUS_SERVER = "wss://rendezvous.totaldrop.app"
@@ -616,6 +644,7 @@ class JniTotalDropWearBridge : TotalDropWearBridge {
                 "done" to "Done",
                 "tryAgain" to "Try again",
                 "copyText" to "Copy text",
+                "openOnPhone" to "Open on phone",
                 "linkBusy" to "Finish or stop what is on the screen, then open the link again.",
             ),
         )

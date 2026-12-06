@@ -78,7 +78,7 @@ export CARGO_ENCODED_RUSTFLAGS="-L$(printf '\x1f')${WORK_DIR}/libgcc_workaround$
 echo "==> [wearos/armeabi-v7a] Building audited Rust JNI bridge (${RUST_TARGET})..."
 (
     cd "${MODULE_ROOT}"
-    RUSTUP_TOOLCHAIN=stable cargo build \
+    cargo build \
         --locked \
         --release \
         -p totaldrop-wear-jni \

@@ -11,6 +11,7 @@ import android.app.job.JobInfo
 import android.app.job.JobParameters
 import android.app.job.JobScheduler
 import android.app.job.JobService
+import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -21,22 +22,27 @@ import android.net.NetworkRequest
 import android.net.Uri
 import android.net.wifi.WifiManager
 import android.os.PowerManager
+import androidx.concurrent.futures.await
 import androidx.core.app.NotificationCompat
 import androidx.wear.ongoing.OngoingActivity
 import androidx.wear.ongoing.Status
 import androidx.wear.remote.interactions.RemoteActivityHelper
-import androidx.concurrent.futures.await
 import app.totaldrop.wear.MainActivity
 import app.totaldrop.wear.R
 import java.io.Closeable
+import java.net.URI
+import java.security.MessageDigest
+import java.security.SecureRandom
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Wear OS high-bandwidth network + bounded lock manager (ADR 0027):
+ * Wear OS high-bandwidth network + bounded lock manager (ADR 0029):
  * - Requests temporary Watch Wi-Fi (`TRANSPORT_WIFI`) during active transfers so
  *   payloads do not crawl over the phone Bluetooth proxy.
  * - Acquires a bounded partial WakeLock and high-perf WifiLock (capped at 30 minutes)
  *   and releases all network/power handles unconditionally on [close].
+ * - Synchronizes network callbacks against [close] so an asynchronous `onAvailable`
+ *   delivery can never bind the process to a stale network after transfer teardown.
  */
 class WearHighBandwidthNetwork(context: Context) : Closeable {
     private val appContext = context.applicationContext
@@ -47,72 +53,97 @@ class WearHighBandwidthNetwork(context: Context) : Closeable {
     private val powerManager =
         appContext.getSystemService(Context.POWER_SERVICE) as? PowerManager
 
+    private val lock = Any()
     private val closed = AtomicBoolean(false)
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
     private var wifiLock: WifiManager.WifiLock? = null
     private var wakeLock: PowerManager.WakeLock? = null
 
     fun acquire() {
-        if (closed.get()) return
-        runCatching {
-            val request = NetworkRequest.Builder()
-                .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
-                .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-                .build()
-            val callback = object : ConnectivityManager.NetworkCallback() {
-                override fun onAvailable(network: Network) {
-                    connectivity?.bindProcessToNetwork(network)
-                }
+        synchronized(lock) {
+            if (closed.get()) return
+            runCatching {
+                val request = NetworkRequest.Builder()
+                    .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+                    .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                    .build()
+                val callback = object : ConnectivityManager.NetworkCallback() {
+                    override fun onAvailable(network: Network) {
+                        synchronized(lock) {
+                            if (closed.get()) return
+                            connectivity?.bindProcessToNetwork(network)
+                        }
+                    }
 
-                override fun onLost(network: Network) {
-                    connectivity?.bindProcessToNetwork(null)
+                    override fun onLost(network: Network) {
+                        synchronized(lock) {
+                            if (closed.get()) return
+                            connectivity?.bindProcessToNetwork(null)
+                        }
+                    }
                 }
+                networkCallback = callback
+                connectivity?.requestNetwork(request, callback, WIFI_REQUEST_TIMEOUT_MS)
             }
-            networkCallback = callback
-            connectivity?.requestNetwork(request, callback, WIFI_REQUEST_TIMEOUT_MS)
-        }
-        runCatching {
-            val wl = wifiManager?.createWifiLock(
-                WifiManager.WIFI_MODE_FULL_LOW_LATENCY,
-                "TotalDropWear:TransferWifi",
-            )?.apply {
-                setReferenceCounted(false)
-                acquire()
+            runCatching {
+                val wl = wifiManager?.createWifiLock(
+                    WifiManager.WIFI_MODE_FULL_LOW_LATENCY,
+                    "TotalDropWear:TransferWifi",
+                )?.apply {
+                    setReferenceCounted(false)
+                    acquire()
+                }
+                wifiLock = wl
             }
-            wifiLock = wl
-        }
-        runCatching {
-            val pl = powerManager?.newWakeLock(
-                PowerManager.PARTIAL_WAKE_LOCK,
-                "TotalDropWear:TransferWake",
-            )?.apply {
-                setReferenceCounted(false)
-                acquire(MAX_WAKELOCK_MS)
+            runCatching {
+                val pl = powerManager?.newWakeLock(
+                    PowerManager.PARTIAL_WAKE_LOCK,
+                    "TotalDropWear:TransferWake",
+                )?.apply {
+                    setReferenceCounted(false)
+                    acquire(MAX_WAKELOCK_MS)
+                }
+                wakeLock = pl
             }
-            wakeLock = pl
         }
     }
 
     override fun close() {
-        if (!closed.compareAndSet(false, true)) return
-        runCatching { connectivity?.bindProcessToNetwork(null) }
-        networkCallback?.let { cb ->
-            runCatching { connectivity?.unregisterNetworkCallback(cb) }
+        synchronized(lock) {
+            if (!closed.compareAndSet(false, true)) return
+            runCatching { connectivity?.bindProcessToNetwork(null) }
+            networkCallback?.let { cb ->
+                runCatching { connectivity?.unregisterNetworkCallback(cb) }
+            }
+            networkCallback = null
+            wifiLock?.let { lockRef ->
+                runCatching { if (lockRef.isHeld) lockRef.release() }
+            }
+            wifiLock = null
+            wakeLock?.let { lockRef ->
+                runCatching { if (lockRef.isHeld) lockRef.release() }
+            }
+            wakeLock = null
         }
-        networkCallback = null
-        wifiLock?.let { lock ->
-            runCatching { if (lock.isHeld) lock.release() }
-        }
-        wifiLock = null
-        wakeLock?.let { lock ->
-            runCatching { if (lock.isHeld) lock.release() }
-        }
-        wakeLock = null
     }
 
     companion object {
         private const val WIFI_REQUEST_TIMEOUT_MS = 10_000
         private const val MAX_WAKELOCK_MS = 30L * 60L * 1000L
+    }
+}
+
+/**
+ * Non-exported receiver (`android:exported="false"`) handling the notification's
+ * Stop Transfer action. Validates an unguessable per-process `SecureRandom` token
+ * in constant time so no external app can forge transfer cancellation.
+ */
+class WearStopTransferReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent?) {
+        if (intent?.action != WearTransferJobService.ACTION_STOP_TRANSFER) return
+        val suppliedToken = intent.getStringExtra(WearTransferJobService.EXTRA_STOP_TOKEN)
+        if (!WearTransferJobService.isValidStopToken(suppliedToken)) return
+        WearTransferJobService.dispatchUserStopRequested()
     }
 }
 
@@ -150,9 +181,12 @@ class WearTransferJobService : JobService() {
 
     companion object {
         const val ACTION_STOP_TRANSFER = "app.totaldrop.wear.ACTION_STOP_TRANSFER"
+        const val EXTRA_STOP_TOKEN = "app.totaldrop.wear.EXTRA_STOP_TOKEN"
         private const val CHANNEL_ID = "totaldrop_wear_transfers"
         private const val JOB_ID = 30_001
         private const val NOTIFICATION_ID = 30_002
+
+        internal val processStopToken: String = generateProcessStopToken()
 
         @Volatile
         private var runningService: WearTransferJobService? = null
@@ -174,6 +208,26 @@ class WearTransferJobService : JobService() {
 
         @Volatile
         var onSystemStopRequested: (() -> Unit)? = null
+
+        @Volatile
+        var onUserStopRequested: (() -> Unit)? = null
+
+        private fun generateProcessStopToken(): String {
+            val bytes = ByteArray(32)
+            SecureRandom().nextBytes(bytes)
+            return bytes.joinToString(separator = "") { b -> "%02x".format(b) }
+        }
+
+        fun isValidStopToken(candidate: String?): Boolean {
+            if (candidate.isNullOrEmpty()) return false
+            val expected = processStopToken.toByteArray(Charsets.UTF_8)
+            val actual = candidate.toByteArray(Charsets.UTF_8)
+            return MessageDigest.isEqual(expected, actual)
+        }
+
+        internal fun dispatchUserStopRequested() {
+            onUserStopRequested?.invoke() ?: onSystemStopRequested?.invoke()
+        }
 
         fun schedule(
             context: Context,
@@ -236,12 +290,12 @@ class WearTransferJobService : JobService() {
                 },
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             )
-            val stopIntent = PendingIntent.getActivity(
+            val stopIntent = PendingIntent.getBroadcast(
                 context,
                 1,
-                Intent(context, MainActivity::class.java).apply {
+                Intent(context, WearStopTransferReceiver::class.java).apply {
                     action = ACTION_STOP_TRANSFER
-                    flags = Intent.FLAG_ACTIVITY_SINGLE_TOP
+                    putExtra(EXTRA_STOP_TOKEN, processStopToken)
                 },
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             )
@@ -275,9 +329,32 @@ class WearTransferJobService : JobService() {
  * Never invokes proprietary `play-services-wearable` APIs.
  */
 object WearPhoneHandoff {
+    private const val MAX_HANDOFF_URL_CHARS = 2048
+
+    /**
+     * Strictly validates an untrusted received text string before offering or dispatching
+     * a phone handoff: refuses any text flagged by Rust as containing hidden BiDi/control
+     * characters (`shownHidden`), requires `https://` with a non-empty host, rejects
+     * embedded userinfo (`@`), control/whitespace characters, and invalid ports.
+     */
+    fun isSafePhoneHandoffUrl(rawText: String, shownHidden: Boolean): String? {
+        if (shownHidden) return null
+        val trimmed = rawText.trim()
+        if (trimmed.isEmpty() || trimmed.length > MAX_HANDOFF_URL_CHARS) return null
+        if (trimmed.any { it.isWhitespace() || it.isISOControl() }) return null
+        val parsed = runCatching { URI(trimmed) }.getOrNull() ?: return null
+        if (parsed.scheme != "https") return null
+        val host = parsed.host
+        if (host.isNullOrBlank()) return null
+        if (parsed.rawUserInfo != null) return null
+        if (parsed.port != -1 && parsed.port !in 1..65535) return null
+        return trimmed
+    }
+
     suspend fun openUrlOnPairedPhone(context: Context, url: String): Boolean {
-        val uri = runCatching { Uri.parse(url) }.getOrNull() ?: return false
-        if (uri.scheme != "https") return false
+        val safeUrl = isSafePhoneHandoffUrl(url, shownHidden = false) ?: return false
+        val uri = runCatching { Uri.parse(safeUrl) }.getOrNull() ?: return false
+        if (uri.scheme != "https" || uri.host.isNullOrBlank()) return false
         return runCatching {
             val helper = RemoteActivityHelper(context)
             val intent = Intent(Intent.ACTION_VIEW)

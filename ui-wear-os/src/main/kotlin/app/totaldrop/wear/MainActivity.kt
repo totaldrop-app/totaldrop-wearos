@@ -14,6 +14,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.wear.ambient.AmbientLifecycleObserver
 import app.totaldrop.wear.background.WearTransferJobService
 import app.totaldrop.wear.theme.TotalDropWearTheme
 import app.totaldrop.wear.tile.TotalDropTileService
@@ -25,12 +26,14 @@ import java.util.Locale
 /**
  * Standalone Google Wear OS entry point (`android.hardware.type.watch`, `standalone = true`).
  *
- * Security & Privacy Invariants (ADR 0027):
+ * Security & Privacy Invariants (ADR 0029):
  * - Enforces `T19` explicit-intent validation (`WearLinkGuard.isSupportedReceiveLink`)
  *   before forwarding receive links to Rust `TransferCode::from_link`, never auto-connecting.
+ * - Never accepts `ACTION_STOP_TRANSFER` on this exported activity; notification stop actions
+ *   flow exclusively through the non-exported, token-authenticated `WearStopTransferReceiver`.
  * - Toggles `WindowManager.LayoutParams.FLAG_SECURE` whenever a transfer code, QR code,
- *   4-word verification phrase, or in-memory received text note is displayed.
- * - Redacts secrets in Ambient / low-power display transitions.
+ *   4-word verification phrase, entered draft secret, or received text note is displayed.
+ * - Redacts secrets in Ambient / Always-On display transitions via `AmbientLifecycleObserver`.
  */
 class MainActivity : ComponentActivity() {
     private val bridge: TotalDropWearBridge by lazy { JniTotalDropWearBridge() }
@@ -40,8 +43,26 @@ class MainActivity : ComponentActivity() {
     private var isAmbientState by mutableStateOf(false)
     private var linkSequence = 0L
 
+    private val ambientCallback = object : AmbientLifecycleObserver.AmbientLifecycleCallback {
+        override fun onEnterAmbient(ambientDetails: AmbientLifecycleObserver.AmbientDetails) {
+            isAmbientState = true
+        }
+
+        override fun onExitAmbient() {
+            isAmbientState = false
+        }
+    }
+
+    private val ambientObserver by lazy { AmbientLifecycleObserver(this, ambientCallback) }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        lifecycle.addObserver(ambientObserver)
+        WearTransferJobService.onUserStopRequested = {
+            runOnUiThread {
+                stopSignalState += 1L
+            }
+        }
         if (savedInstanceState == null) {
             consumeIntent(intent)
         }
@@ -72,6 +93,11 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onDestroy() {
+        WearTransferJobService.onUserStopRequested = null
+        super.onDestroy()
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
@@ -86,7 +112,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        isAmbientState = false
+        if (!ambientObserver.isAmbient) {
+            isAmbientState = false
+        }
     }
 
     private fun updateSecureWindowFlag(secure: Boolean) {
@@ -100,11 +128,6 @@ class MainActivity : ComponentActivity() {
     private fun consumeIntent(intent: Intent?) {
         if (intent == null) return
         if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
-
-        if (intent.action == WearTransferJobService.ACTION_STOP_TRANSFER) {
-            stopSignalState += 1L
-            return
-        }
 
         val tileRoute = intent.getStringExtra(TotalDropTileService.EXTRA_TILE_ROUTE)
         if (tileRoute == TotalDropTileService.ROUTE_RECEIVE || tileRoute == TotalDropTileService.ROUTE_SEND) {

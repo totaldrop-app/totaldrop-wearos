@@ -26,7 +26,7 @@ if (!hasReleaseKey && !System.getenv("TOTALDROP_REQUIRE_RELEASE_KEY").isNullOrEm
 // Optional single-ABI filter passed by target-*/build-*.sh (-PtargetAbi=arm64-v8a).
 val requestedAbi: String? = (findProperty("targetAbi") as? String)?.takeIf { it.isNotBlank() }
 
-// Non-overlapping Wear OS versionCode space (ADR 0027):
+// Non-overlapping Wear OS versionCode space (ADR 0029):
 //   Play Wear OS AAB:  30_000_000 + wearBuild
 //   Split Wear APKs:   30_000_000 + abiMultiplier * 100_000 + wearBuild
 val wearVersionCodeBase = 30_000_000
@@ -43,7 +43,7 @@ android {
     ndkVersion = "28.0.13004108"
 
     defaultConfig {
-        // Shared Google Play Store listing with totaldrop-android (ADR 0027):
+        // Shared Google Play Store listing with totaldrop-android (ADR 0029):
         // uploaded exclusively to the Wear OS form-factor track, inheriting
         // verified App Links from https://totaldrop.app/.well-known/assetlinks.json.
         applicationId = "app.totaldrop"
@@ -138,7 +138,7 @@ kotlin {
     }
 }
 
-// Enforce zero proprietary Google Play Services dependencies at configuration time (ADR 0027).
+// Enforce zero proprietary Google Play Services dependencies at configuration time (ADR 0029).
 configurations.configureEach {
     exclude(group = "com.google.android.gms")
     exclude(group = "com.google.firebase")
@@ -166,7 +166,8 @@ dependencies {
     implementation("androidx.wear.protolayout:protolayout-material3:1.3.0")
     implementation("androidx.wear.protolayout:protolayout-expression:1.3.0")
 
-    // Watch Face shortcut complication, Ongoing Activity indicator & Apache-2.0 phone handoff (zero GMS)
+    // Watch Face shortcut complication, AmbientLifecycleObserver, Ongoing Activity & Apache-2.0 phone handoff (zero GMS)
+    implementation("androidx.wear:wear:1.3.0")
     implementation("androidx.wear.watchface:watchface-complications-data-source-ktx:1.2.1")
     implementation("androidx.wear:wear-ongoing:1.1.0")
     implementation("androidx.wear:wear-remote-interactions:1.1.0")
