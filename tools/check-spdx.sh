@@ -7,10 +7,10 @@ set -eu
 cd "$(dirname "$0")/.."
 files=$(
   if git rev-parse --is-inside-work-tree >/dev/null 2>&1 && [ -n "$(git ls-files)" ]; then
-    git ls-files '*.rs' '*.kt' '*.kts' '*.gradle' '*.sh' '*.py'
+    git ls-files '*.rs' '*.kt' '*.kts' '*.gradle' '*.sh' '*.py' '*.css'
   else
     find . -path './target' -prune -o -path './.git' -prune -o -path './ui-wear-os/build' -prune -o \
-      -type f \( -name '*.rs' -o -name '*.kt' -o -name '*.kts' -o -name '*.gradle' -o -name '*.sh' -o -name '*.py' \) -print
+      -type f \( -name '*.rs' -o -name '*.kt' -o -name '*.kts' -o -name '*.gradle' -o -name '*.sh' -o -name '*.py' -o -name '*.css' \) -print
   fi
 )
 # REUSE-IgnoreStart

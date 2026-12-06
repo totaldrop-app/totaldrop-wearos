@@ -36,7 +36,6 @@ jobs:
           persist-credentials: false
       - name: Validate governance files, CODEOWNERS, and YAML workflows
         run: |
-          python3 -c "import yaml" 2>/dev/null || python3 -m pip install --quiet --break-system-packages pyyaml
           python3 - <<'PY'
           from pathlib import Path
           import yaml
@@ -60,7 +59,7 @@ jobs:
               if line.strip() and not line.lstrip().startswith("#")
           ]
           assert any(
-              line.startswith("*") and "@sadikkuzu" in line and "@ozdil" in line
+              (parts := line.split()) and parts[0] == "*" and set(parts[1:]) == {"@sadikkuzu", "@ozdil"}
               for line in codeowners
           ), "CODEOWNERS must enforce '* @sadikkuzu @ozdil'"
 
