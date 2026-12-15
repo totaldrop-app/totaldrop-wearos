@@ -12,9 +12,9 @@
 
 **Native Jetpack Compose for Wear OS client with quick-code receive, 4-word verification, and Ghost Ring handoff.**
 
-[![CI](https://github.com/totaldrop-app/totaldrop-wearos/actions/workflows/ci.yml/badge.svg)](https://github.com/totaldrop-app/totaldrop-wearos/actions/workflows/ci.yml)
-[![License](https://img.shields.io/badge/license-GPL--3.0--or--later-1E47B8?style=flat-square)](REUSE.toml)
-[![Kanban](https://img.shields.io/badge/Kanban-Project%20%231-6D4AE0?style=flat-square)](https://github.com/orgs/totaldrop-app/projects/1)
+[![CI](https://img.shields.io/github/actions/workflow/status/totaldrop-app/totaldrop-wearos/ci.yml?branch=main&style=flat-square&label=CI&labelColor=09090B&color=27272E)](https://github.com/totaldrop-app/totaldrop-wearos/actions/workflows/ci.yml)
+[![License](https://img.shields.io/badge/license-GPL--3.0--or--later-27272E?style=flat-square&labelColor=09090B)](REUSE.toml)
+[![Kanban](https://img.shields.io/badge/Kanban-Project%20%231-27272E?style=flat-square&labelColor=09090B)](https://github.com/orgs/totaldrop-app/projects/1)
 
 [totaldrop.app](https://totaldrop.app) · [Organization Profile](https://github.com/totaldrop-app) · [Core Protocol & ADRs](https://github.com/totaldrop-app/totaldrop-core) · [Governance](https://github.com/totaldrop-app/.github/blob/main/GOVERNANCE.md)
 
