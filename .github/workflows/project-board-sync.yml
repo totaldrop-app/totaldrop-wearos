@@ -6,11 +6,8 @@ name: "Sync Project #1 Kanban"
 on:
   issues:
     types: [opened, closed, reopened, transferred]
-  # `pull_request` (not `pull_request_target`): GitHub's default Actions event
-  # policy blocks `pull_request_target` in public repositories (startup_failure),
-  # and this workflow never needs pull request code or a privileged token.
-  pull_request:
-    types: [opened, closed, reopened, converted_to_draft, ready_for_review]
+  push:
+    branches: [main]
 
 permissions: {}
 
@@ -21,15 +18,12 @@ concurrency:
 jobs:
   dispatch:
     name: Notify totaldrop-app/.github Project Board Snapshot
-    # Gate pull requests strictly to same-repository branches: only accounts with
-    # write access can push them, while fork pull requests receive no secrets and
-    # are covered by the scheduled reconcile in totaldrop-app/.github. Do not gate
-    # on author_association: private org members appear as CONTRIBUTOR in event
-    # payloads. Never check out PR code or interpolate untrusted event fields.
-    if: >-
-      github.repository == 'totaldrop-app/totaldrop-wearos' &&
-      (github.event_name == 'issues' ||
-       github.event.pull_request.head.repo.full_name == github.repository)
+    # Run only from trusted default-branch definitions (`issues` and `push` to
+    # `main`), never on `pull_request` (which executes unreviewed branch YAML
+    # with repository secrets) or `pull_request_target` (#772). Pull request
+    # state syncs on merge to `main` and via the 15-minute scheduled snapshot
+    # in totaldrop-app/.github.
+    if: github.repository == 'totaldrop-app/totaldrop-wearos'
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
