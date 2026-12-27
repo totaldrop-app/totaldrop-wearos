@@ -163,7 +163,7 @@ dependencies {
     // Wear OS Tiles (Material 3) & ProtoLayout
     implementation("androidx.wear.tiles:tiles:1.5.0")
     implementation("androidx.wear.protolayout:protolayout:1.3.0")
-    implementation("androidx.wear.protolayout:protolayout-material3:1.3.0")
+    implementation("androidx.wear.protolayout:protolayout-material3:1.4.2")
     implementation("androidx.wear.protolayout:protolayout-expression:1.3.0")
 
     // Watch Face shortcut complication, AmbientLifecycleObserver, Ongoing Activity & Apache-2.0 phone handoff (zero GMS)
