@@ -164,7 +164,7 @@ dependencies {
     implementation("androidx.wear.tiles:tiles:1.5.0")
     implementation("androidx.wear.protolayout:protolayout:1.3.0")
     implementation("androidx.wear.protolayout:protolayout-material3:1.4.2")
-    implementation("androidx.wear.protolayout:protolayout-expression:1.3.0")
+    implementation("androidx.wear.protolayout:protolayout-expression:1.4.2")
 
     // Watch Face shortcut complication, AmbientLifecycleObserver, Ongoing Activity & Apache-2.0 phone handoff (zero GMS)
     implementation("androidx.wear:wear:1.3.0")
