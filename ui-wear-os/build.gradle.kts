@@ -4,7 +4,7 @@
 import java.util.Properties
 
 plugins {
-    id("com.android.application") version "8.9.1"
+    id("com.android.application") version "9.5.3"
     id("org.jetbrains.kotlin.android") version "2.1.20"
     id("org.jetbrains.kotlin.plugin.compose") version "2.1.20"
 }
