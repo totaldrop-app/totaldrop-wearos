@@ -4,9 +4,8 @@
 import java.util.Properties
 
 plugins {
-    id("com.android.application") version "8.9.1"
-    id("org.jetbrains.kotlin.android") version "2.1.20"
-    id("org.jetbrains.kotlin.plugin.compose") version "2.1.20"
+    id("com.android.application") version "9.5.3"
+    id("org.jetbrains.kotlin.plugin.compose") version "2.5.0"
 }
 
 // Release signing mirrors totaldrop-android: CI supplies the upload key via
@@ -39,7 +38,7 @@ val abiVersionMultipliers = mapOf(
 
 android {
     namespace = "app.totaldrop.wear"
-    compileSdk = 36
+    compileSdk = 37
     ndkVersion = "28.0.13004108"
 
     defaultConfig {
@@ -175,7 +174,7 @@ dependencies {
 
     // Activity, lifecycle, Guava listenable future for TileService, and structured concurrency
     implementation("androidx.activity:activity-compose:1.10.1")
-    implementation("androidx.core:core-ktx:1.16.0")
+    implementation("androidx.core:core-ktx:1.20.0")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.9.0")
     implementation("androidx.concurrent:concurrent-futures-ktx:1.2.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
