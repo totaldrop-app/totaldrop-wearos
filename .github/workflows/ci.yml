@@ -230,7 +230,7 @@ jobs:
           java-version: "21"
       - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
         with:
-          gradle-version: "8.13"
+          gradle-version: "9.6.0"
       - name: Run Wear OS JVM unit tests and assemble debug APK
         run: gradle --no-daemon testDebugUnitTest assembleDebug
       - name: Verify merged manifest forbids GMS and ambient permissions
