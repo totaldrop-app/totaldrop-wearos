@@ -177,7 +177,7 @@ dependencies {
     implementation("androidx.core:core-ktx:1.20.0")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.9.0")
     implementation("androidx.concurrent:concurrent-futures-ktx:1.2.0")
-    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
 
     // Pure-Java offline QR matrix encoder (Apache-2.0, zero Android permissions)
     implementation("com.google.zxing:core:3.5.3")
