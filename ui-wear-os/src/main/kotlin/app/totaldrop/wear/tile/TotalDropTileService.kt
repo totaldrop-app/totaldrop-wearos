@@ -65,11 +65,11 @@ class TotalDropTileService : TileService() {
         val resources = ResourceBuilders.Resources.Builder()
             .setVersion(RESOURCES_VERSION)
             .addIdToImageMapping(
-                ID_KOSE_ICON,
+                ID_BEAM_DROP_ICON,
                 ResourceBuilders.ImageResource.Builder()
                     .setAndroidResourceByResId(
                         ResourceBuilders.AndroidImageResourceByResId.Builder()
-                            .setResourceId(R.drawable.ic_kose_monochrome)
+                            .setResourceId(R.drawable.ic_beam_drop_monochrome)
                             .build(),
                     )
                     .build(),
@@ -86,7 +86,7 @@ class TotalDropTileService : TileService() {
         const val ROUTE_RECEIVE = "receive"
         const val ROUTE_SEND = "send"
         private const val RESOURCES_VERSION = "1"
-        private const val ID_KOSE_ICON = "kose_icon"
+        private const val ID_BEAM_DROP_ICON = "beam_drop_icon"
 
         internal fun buildTileLayout(
             context: Context,

@@ -84,7 +84,7 @@ import app.totaldrop.wear.background.WearPhoneHandoff
 import app.totaldrop.wear.background.WearTransferJobService
 import app.totaldrop.wear.computeFloorPercent
 import app.totaldrop.wear.inscribedSquareDp
-import app.totaldrop.wear.theme.KoseMark
+import app.totaldrop.wear.theme.BeamDropMark
 import app.totaldrop.wear.theme.TotalDropWearColors
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
@@ -674,7 +674,7 @@ private fun AmbientRedactedScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            KoseMark(size = 32.dp, isTransferring = false, isAmbient = true)
+            BeamDropMark(size = 32.dp, isTransferring = false, isAmbient = true)
             Text(
                 text = pct?.regionalLabel ?: l10n["transferNoticeChannel"],
                 style = MaterialTheme.typography.titleMedium,
@@ -707,7 +707,7 @@ private fun HomeScreen(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     modifier = Modifier.padding(bottom = 4.dp),
                 ) {
-                    KoseMark(size = 20.dp)
+                    BeamDropMark(size = 20.dp)
                     Text(
                         text = "TotalDrop",
                         style = MaterialTheme.typography.titleSmall,
@@ -969,7 +969,7 @@ private fun SendCodeQrScreen(
                             fontFamily = FontFamily.Monospace,
                             fontSize = 16.sp,
                             fontWeight = FontWeight.Bold,
-                            color = TotalDropWearColors.KoseDark,
+                            color = TotalDropWearColors.BeamDropDark,
                             textAlign = TextAlign.Center,
                         )
                     }
@@ -1136,7 +1136,7 @@ private fun StatusSpinnerScreen(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        KoseMark(size = 34.dp, isTransferring = true)
+        BeamDropMark(size = 34.dp, isTransferring = true)
         Spacer(modifier = Modifier.height(10.dp))
         Text(
             text = label,
@@ -1170,7 +1170,7 @@ private fun ActiveTransferProgressScreen(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        KoseMark(size = 28.dp, isTransferring = true)
+        BeamDropMark(size = 28.dp, isTransferring = true)
         Spacer(modifier = Modifier.height(6.dp))
         Text(
             text = if (isSending) l10n["sendSending"] else l10n["receiveReceiving"],
@@ -1226,7 +1226,7 @@ private fun CompletedSummaryScreen(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        KoseMark(size = 30.dp, isTransferring = false)
+        BeamDropMark(size = 30.dp, isTransferring = false)
         Spacer(modifier = Modifier.height(8.dp))
         Text(text = title, style = MaterialTheme.typography.titleSmall, textAlign = TextAlign.Center)
         Text(

@@ -300,7 +300,7 @@ class WearTransferJobService : JobService() {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             )
             val builder = NotificationCompat.Builder(context, CHANNEL_ID)
-                .setSmallIcon(R.drawable.ic_kose_monochrome)
+                .setSmallIcon(R.drawable.ic_beam_drop_monochrome)
                 .setContentTitle(title)
                 .setContentText(body)
                 .setOngoing(true)
@@ -313,7 +313,7 @@ class WearTransferJobService : JobService() {
                 .addTemplate(title)
                 .build()
             OngoingActivity.Builder(context, NOTIFICATION_ID, builder)
-                .setStaticIcon(R.drawable.ic_kose_monochrome)
+                .setStaticIcon(R.drawable.ic_beam_drop_monochrome)
                 .setTouchIntent(openIntent)
                 .setStatus(ongoingStatus)
                 .build()
