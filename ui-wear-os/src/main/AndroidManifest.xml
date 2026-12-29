@@ -99,14 +99,14 @@
             </intent-filter>
             <meta-data
                 android:name="androidx.wear.tiles.PREVIEW"
-                android:resource="@drawable/ic_kose_monochrome" />
+                android:resource="@drawable/ic_beam_drop_monochrome" />
         </service>
 
-        <!-- Watch Face Shortcut Complication using the flat monochrome Kose mark. -->
+        <!-- Watch Face Shortcut Complication using the flat monochrome Beam Drop mark. -->
         <service
             android:name=".complication.ShortcutComplicationService"
             android:exported="true"
-            android:icon="@drawable/ic_kose_monochrome"
+            android:icon="@drawable/ic_beam_drop_monochrome"
             android:label="@string/complication_label"
             android:permission="com.google.android.wearable.permission.BIND_COMPLICATION_PROVIDER">
             <intent-filter>

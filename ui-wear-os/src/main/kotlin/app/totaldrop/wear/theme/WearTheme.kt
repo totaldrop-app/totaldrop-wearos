@@ -15,14 +15,12 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.contentDescription
@@ -36,11 +34,11 @@ import androidx.wear.compose.material3.dynamicColorScheme
 
 /**
  * Canonical TotalDrop Aurora dark palette fallback for OLED Wear OS displays (docs/design.md):
- * true black background (`#000000`), flat shadowless surfaces, bright purple Kose mark (`#A68BFF`).
+ * true black background (`#000000`), flat shadowless surfaces, bright purple Beam Drop mark (`#A68BFF`).
  */
 object TotalDropWearColors {
-    val KoseDark = Color(0xFFA68BFF)
-    val KoseLight = Color(0xFF6D4AE0)
+    val BeamDropDark = Color(0xFFA68BFF)
+    val BeamDropLight = Color(0xFF6D4AE0)
     val Paper = Color(0xFFF4F2FB)
     val OledBlack = Color(0xFF000000)
     val SurfaceContainer = Color(0xFF171421)
@@ -50,7 +48,7 @@ object TotalDropWearColors {
     val Success = Color(0xFF7BE0A8)
 
     val AuroraDarkScheme = ColorScheme(
-        primary = KoseDark,
+        primary = BeamDropDark,
         onPrimary = Color(0xFF1C1040),
         primaryContainer = Color(0xFF35246B),
         onPrimaryContainer = Paper,
@@ -109,16 +107,35 @@ fun isReduceMotionEnabled(): Boolean {
     }
 }
 
+private const val BEAM_DROP_UPPER_HALF_PATH =
+    "M56.00 13.00L77.39 34.39L28.12 83.66A35.00 35.00 0 0 1 31.25 37.75Z"
+private const val BEAM_DROP_LOWER_HALF_PATH =
+    "M83.88 41.34A35.00 35.00 0 0 1 34.84 90.38Z"
+private const val BEAM_PULSE_MAX_OFFSET = 2.0f
+private val BEAM_PULSE_EASE = CubicBezierEasing(0.65f, 0f, 0.35f, 1f)
+private val BEAM_PULSE_SPEC = infiniteRepeatable<Float>(
+    animation = keyframes {
+        durationMillis = 2400
+        0f at 0 using BEAM_PULSE_EASE
+        BEAM_PULSE_MAX_OFFSET at 800 using BEAM_PULSE_EASE
+        0f at 1600 using LinearEasing
+        0f at 2400
+    },
+    repeatMode = RepeatMode.Restart,
+)
+
 /**
- * Canonical flat unmirrored Kose mark (`docs/design.md` Section 2):
- * - 112-unit canvas, circle centered at `(55, 57)` radius `42`, top-right square corner `(97, 15)`.
+ * Canonical flat unmirrored Beam Drop mark (ADR 0030 geometry, Wear OS OLED Aurora palette):
+ * - 112-unit canvas, upright geometric droplet bisected by a 45-degree negative-space beam.
  * - Color `#A68BFF` on dark watch surfaces; single flat fill, zero shadows/gradients/rings.
  * - Never mirrored in RTL locales (`ar`, `fa`, `he`, `ur`).
- * - Active transfer motion: 3.2 s clockwise cycle (`4 x (0.6 s cubic-bezier(0.65,0,0.35,1) + 0.2 s pause)`),
- *   strictly stationary when `isTransferring == false`, `isAmbient == true`, or Reduce Motion is enabled.
+ * - Active transfer motion ("Beam Pulse"): 2.4 s loop (`0.8 s` open to `2.0` units diagonally
+ *   across the beam with `cubic-bezier(0.65,0,0.35,1)`, `0.8 s` close, `0.8 s` rest);
+ *   strictly stationary when `isTransferring == false`, `isAmbient == true`, or Reduce Motion
+ *   is enabled. The droplet never rotates.
  */
 @Composable
-fun KoseMark(
+fun BeamDropMark(
     modifier: Modifier = Modifier,
     size: Dp = 28.dp,
     isTransferring: Boolean = false,
@@ -127,63 +144,48 @@ fun KoseMark(
 ) {
     val reduceMotion = isReduceMotionEnabled()
     val shouldAnimate = isTransferring && !isAmbient && !reduceMotion
-    val rotationDeg = if (shouldAnimate) {
-        val transition = rememberInfiniteTransition(label = "kose_turn")
-        val ease = CubicBezierEasing(0.65f, 0f, 0.35f, 1f)
-        val angle by transition.animateFloat(
+    val beamOffsetState = if (shouldAnimate) {
+        val transition = rememberInfiniteTransition(label = "beam_pulse")
+        transition.animateFloat(
             initialValue = 0f,
-            targetValue = 360f,
-            animationSpec = infiniteRepeatable(
-                animation = keyframes {
-                    durationMillis = 3200
-                    0f at 0 using ease
-                    90f at 600 using LinearEasing
-                    90f at 800 using ease
-                    180f at 1400 using LinearEasing
-                    180f at 1600 using ease
-                    270f at 2200 using LinearEasing
-                    270f at 2400 using ease
-                    360f at 3000 using LinearEasing
-                    360f at 3200
-                },
-                repeatMode = RepeatMode.Restart,
-            ),
-            label = "kose_quarter_deg",
+            targetValue = 0f,
+            animationSpec = BEAM_PULSE_SPEC,
+            label = "beam_pulse_offset",
         )
-        angle
     } else {
-        0f
+        null
     }
 
-    val fillColor = if (isAmbient) Color(0xFFB5B5B5) else TotalDropWearColors.KoseDark
+    val upperPath = remember { PathParser().parsePathString(BEAM_DROP_UPPER_HALF_PATH).toPath() }
+    val lowerPath = remember { PathParser().parsePathString(BEAM_DROP_LOWER_HALF_PATH).toPath() }
+    val fillColor = if (isAmbient) Color(0xFFB5B5B5) else TotalDropWearColors.BeamDropDark
     val semanticsModifier = if (accessibilityLabel != null) {
         modifier.semantics { contentDescription = accessibilityLabel }
     } else {
         modifier
     }
 
-    // Force LTR layout direction so the top-right square corner never mirrors in RTL.
+    // Force LTR layout direction so the 45-degree transfer beam never mirrors in RTL.
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
         Canvas(modifier = semanticsModifier.size(size)) {
-            val scale = this.size.minDimension / 112f
-            val cx = 55f * scale
-            val cy = 57f * scale
-            val r = 42f * scale
-            val path = Path().apply {
-                // M55 15 H97 V57 A42 42 0 1 1 55 15 Z
-                moveTo(55f * scale, 15f * scale)
-                lineTo(97f * scale, 15f * scale)
-                lineTo(97f * scale, 57f * scale)
-                arcTo(
-                    rect = Rect(cx - r, cy - r, cx + r, cy + r),
-                    startAngleDegrees = 0f,
-                    sweepAngleDegrees = 270f,
-                    forceMoveTo = false,
-                )
-                close()
+            val side = this.size.minDimension
+            val scale = side / 112f
+            val dx = (this.size.width - side) / 2f
+            val dy = (this.size.height - side) / 2f
+            val beamOffset = beamOffsetState?.value ?: 0f
+            withTransform({
+                translate(left = dx, top = dy)
+                scale(scaleX = scale, scaleY = scale, pivot = Offset.Zero)
+                translate(left = -beamOffset, top = -beamOffset)
+            }) {
+                drawPath(path = upperPath, color = fillColor)
             }
-            rotate(degrees = rotationDeg, pivot = Offset(cx, cy)) {
-                drawPath(path = path, color = fillColor)
+            withTransform({
+                translate(left = dx, top = dy)
+                scale(scaleX = scale, scaleY = scale, pivot = Offset.Zero)
+                translate(left = beamOffset, top = beamOffset)
+            }) {
+                drawPath(path = lowerPath, color = fillColor)
             }
         }
     }

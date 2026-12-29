@@ -21,7 +21,7 @@ import app.totaldrop.wear.MainActivity
 import app.totaldrop.wear.R
 
 /**
- * Watch Face shortcut complication displaying the flat unmirrored monochrome Kose mark.
+ * Watch Face shortcut complication displaying the flat unmirrored monochrome Beam Drop mark.
  * Launches TotalDrop directly with zero background polling overhead (`UPDATE_PERIOD_SECONDS = 0`).
  */
 class ShortcutComplicationService : SuspendingComplicationDataSourceService() {
@@ -45,7 +45,7 @@ class ShortcutComplicationService : SuspendingComplicationDataSourceService() {
         tapAction: PendingIntent?,
     ): ComplicationData? {
         val description = PlainComplicationText.Builder("TotalDrop").build()
-        val icon = Icon.createWithResource(this, R.drawable.ic_kose_monochrome)
+        val icon = Icon.createWithResource(this, R.drawable.ic_beam_drop_monochrome)
         return when (type) {
             ComplicationType.MONOCHROMATIC_IMAGE -> {
                 MonochromaticImageComplicationData.Builder(
