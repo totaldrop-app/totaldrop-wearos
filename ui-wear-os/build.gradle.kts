@@ -180,7 +180,7 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
 
     // Pure-Java offline QR matrix encoder (Apache-2.0, zero Android permissions)
-    implementation("com.google.zxing:core:3.5.3")
+    implementation("com.google.zxing:core:3.6.0")
 
     // JVM unit tests
     testImplementation("junit:junit:4.13.2")
