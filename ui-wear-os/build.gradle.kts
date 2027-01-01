@@ -160,7 +160,7 @@ dependencies {
     implementation("androidx.compose.material:material-icons-core")
 
     // Wear OS Tiles (Material 3) & ProtoLayout
-    implementation("androidx.wear.tiles:tiles:1.5.0")
+    implementation("androidx.wear.tiles:tiles:1.6.2")
     implementation("androidx.wear.protolayout:protolayout:1.3.0")
     implementation("androidx.wear.protolayout:protolayout-material3:1.4.2")
     implementation("androidx.wear.protolayout:protolayout-expression:1.4.2")
